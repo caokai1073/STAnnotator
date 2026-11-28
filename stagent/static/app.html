@@ -5696,13 +5696,13 @@ async function alignTick() {
   }
   const cur = act.kind === "align" && act.time >= AW.t0 - 5 && pending.includes(act.sample) ? act : null;
   if (cur) AW.last = Math.max(AW.last || 0, cur.time);
-  // Align again: the agent may keep the placement (no candidate better). Its alignment tools quiet for 3 min after it
-  // worked on it (they note their start and their end), with no alignment of it waiting for the user's review: it is
-  // done, the page is free again
+  // Align again: the agent may keep the placement (no candidate better). Its alignment tools quiet for 5 min after it
+  // worked on it (they note their start and their end), with no alignment of it waiting for the user's review: the
+  // page stops waiting (an alignment it applies later still opens its review window: proposals are polled anyway)
   const waiting = props.some((x) => x.tool === "apply_alignment" && ["open", "applying"].includes(x.status) && x.created >= AW.t0);
-  if (AW.again && AW.last && !waiting && Date.now() / 1000 - AW.last > 180) {
+  if (AW.again && AW.last && !waiting && Date.now() / 1000 - AW.last > 300) {
     clearInterval(AW.timer); AW.ids = null; alignChanged();
-    toast("The agent kept the current placement (it applied no alignment); its reply in the agent says why", 10000);
+    toast("The agent has not worked on the alignment for 5 minutes and applied none: the page no longer waits (its reply in the agent says what it chose; an alignment it applies later still opens its review window)", 12000);
     loadStepsSoon();
     return;
   }
@@ -7640,6 +7640,10 @@ async function checkRegistrationShow(sample, note, more, opts) {
   if (r.same_as_automatic)  // far off over most of the tissue, but Align automatically's own placement: again = the same
     return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue: much of it sits far from its nuclei, as in a distorted or folded section. This placement is already the one Align automatically finds on this image (aligning again gives the same), so the local registration comes first: it moves the cells onto their nuclei where it reads them, large shifts too. If it cannot, align the image with the agent or give a registration file.`,
       [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
+  if (r.older_automatic && r.verdict !== "fine" && !r.new_alignment)  // aligned automatically by an earlier version
+    return regDialog(sample, title, r.figure, `The cells sit off their nuclei in places (${r.windows_off} of ${r.trusted_windows} windows, up to ${r.max_offset_um} µm). This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size, so aligning it again may put the cells on their nuclei better than moving them locally. Align again shows its result (Undo puts the cells back); or do the local registration on this placement.`,
+      [["Close", false, async () => $("rgDlg").close()], ["Do local registration", false, async () => { $("rgDlg").close(); await localRegistration(sample); }],
+       ["Align again", true, async () => { $("rgDlg").close(); openAlignChoice({ why: "This image was aligned automatically by an earlier version." }); }]]);
   if (r.verdict === "fine" && opts.quiet) { toast(`${name}: the cells sit on the nuclei of the instrument's image (median offset ${r.median_offset_um} µm)`, 6000); return; }
   if (r.new_alignment)
     return regDialog(sample, title, r.figure, `The cells sit far off their nuclei over most of the tissue: the offset could be read on only ${Math.round(100 * r.read_share)}% of it, as a rotation or scale error of the whole alignment leaves them. The local registration cannot fix this. Align the image again, automatically or with the agent (Undo puts the cells back).`,
@@ -7658,7 +7662,7 @@ async function checkRegistrationShow(sample, note, more, opts) {
     : helps <= 0 || (r.share_in_areas != null ? r.share_in_areas < (r.local_share || 0.05) && !r.large_shift
       : r.share_off < (r.local_share || 0.05) && (r.max_offset_um || 0) < 10);
   // where no offset could be read (few nuclei on the image, torn or folded tissue) nothing moves the cells: said
-  const unreadNote = r.read_share != null && r.read_share < 0.8 ? ` No offset could be read on ${Math.round(100 * (1 - r.read_share))}% of the tissue (few nuclei on the image, or torn or folded tissue): the local registration cannot move the cells there. A piece torn off can be moved on its own: outline its cells as a region and ask the agent to fit it.` : "";
+  const unreadNote = r.read_share != null && r.read_share < 0.6 ? ` The offset could not be read on ${Math.round(100 * (1 - r.read_share))}% of the tissue (grey on the map), mostly where the image shows few nuclei (loose tissue), sometimes torn or folded tissue: the local registration leaves the cells there. If they look off on the map, a torn piece can be outlined as a region and fitted by the agent.` : "";
   if (r.median_offset_um != null && r.median_offset_um <= 3 && little)  // (scattered windows the correction would still
     // bring back, 2 or more: the user may correct them anyway)
     return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off (${r.windows_off} of ${r.trusted_windows} windows, up to ${r.max_offset_um} µm), too little to need a correction.` +
@@ -7700,10 +7704,12 @@ async function localRegistrationRun(sample, kept) {
     toast("", 1);
     // where no offset could be read (few nuclei, torn or folded tissue) the cells stayed: said, with what can move them
     const unread = r.after_read_share != null ? 1 - r.after_read_share : 0;
-    const again = (r.after_share_off || 0) >= 0.02 || unread >= 0.3;  // another round may help: Check offers it when it does
+    const big = r.after_large_shift_windows || 0;  // (shifts of 20-100 µm the 600 µm windows still find)
+    const again = (r.after_share_off || 0) >= 0.02 || big > 0 || unread >= 0.4;  // another round may help: Check offers it when it does
     regDialog(sample, `${who}: the result`, r.figure,
-      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows read still off.` +
-      (unread >= 0.2 ? ` No offset could be read on ${Math.round(100 * unread)}% of the tissue (few nuclei on the image, or torn or folded tissue): the cells there stay where they were. A piece torn off can be moved on its own: outline its cells as a region and ask the agent to fit it.` : "") +
+      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows read still off` +
+      (big ? `, and ${big} larger area${big > 1 ? "s" : ""} still shifted (up to ${r.after_large_shift_um} µm): another round reaches ${big > 1 ? "them" : "it"} from where the cells are now.` : ".") +
+      (unread >= 0.4 ? ` The offset could not be read on ${Math.round(100 * unread)}% of the tissue, mostly where the image shows few nuclei (loose tissue), sometimes torn or folded tissue: the cells there stay where they were. If they look off on the map, a torn piece can be outlined as a region and fitted by the agent.` : "") +
       ` Accept keeps it; Undo puts the cells back where they were before.` +
       (again ? ` Accept and check again measures the tissue anew: another round starts from where this one left the cells.` : ""),
       [["Undo", false, async () => {

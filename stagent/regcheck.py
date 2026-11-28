@@ -344,12 +344,18 @@ def _window_of_cells(s, w):
             + ((s.cells.px.to_numpy() - x0) // tile).astype(int))
 
 
-def automatic_placement(meta, image):
-    """(the cells sit where Align automatically put them on this image, a local registration or piece moves made on
-    it since): placed by "auto" (registration_by) and its alignment check made on this image (the agent's
-    apply_alignment writes that check too; a local registration changes the cells' file, so not its key)."""
+def automatic_placement(meta, image, older=False):
+    """(the cells sit where today's Align automatically puts them on this image, a local registration or piece moves
+    made on it since): placed by "auto" (registration_by), its alignment check made on this image (the agent's
+    apply_alignment writes that check too; a local registration changes the cells' file, so not its key) by this
+    way of aligning (align.AUTO_METHOD: an earlier one may place differently, e.g. 0.2.63's without the size scan).
+    older=True: (placed by an earlier Align automatically on this image) instead."""
+    from .align import AUTO_METHOD
     by, ac = meta.get("registration_by") or "", meta.get("alignment_check") or {}
-    same = by.startswith("auto") and bool(image) and str(ac.get("key") or "").endswith(f":{image}")
+    auto_here = by.startswith("auto") and bool(image) and str(ac.get("key") or "").endswith(f":{image}")
+    if older:
+        return auto_here and ac.get("auto_method") != AUTO_METHOD
+    same = auto_here and ac.get("auto_method") == AUTO_METHOD
     return same, same and any(t in by for t in ("local correction", "nuclei correction", "piece moves"))
 
 
@@ -469,8 +475,9 @@ def summary(s, focus=None, version=None, progress=None):
     try:
         from .importer import _meta, image_of
         same_as_auto, local_done = automatic_placement(_meta(s.sample_id), image_of(s.sample_id))
+        older_auto = automatic_placement(_meta(s.sample_id), image_of(s.sample_id), older=True)
     except Exception:
-        same_as_auto = local_done = False
+        same_as_auto = local_done = older_auto = False
     realign_same = realign and same_as_auto
     local_done = realign_same and local_done
     realign = realign and not same_as_auto
@@ -506,7 +513,10 @@ def summary(s, focus=None, version=None, progress=None):
                                       "cannot bring the cells onto their nuclei, Align with the agent or a "
                                       "registration file") if realign_same else
                                      f"the windows read {read:.0%} of the tissue: enough for the local correction",
-                              "same_as_automatic": realign_same, "local_done": local_done},
+                              "same_as_automatic": realign_same, "local_done": local_done,
+                              # placed by an earlier Align automatically (before its size scan): aligning again may
+                              # place the cells better than the local registration can move them
+                              "older_automatic": bool(older_auto)},
             "by_structure": {k: stats(tag == k) for k in masks},
             "by_region": {str(r): stats(top_region == r) for r in pd.unique(top_region)},
             "correction": {"moves_cells_um_median": fix["moved_um_median"], "moves_cells_um_max": fix["moved_um_max"],

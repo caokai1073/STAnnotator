@@ -93,11 +93,17 @@ try:
             # the same far-off placement as Align automatically's own on this image (its check holds this key):
             # aligning again would give the same, so the check does not advise it (a tester's UC1 looped on it)
             # (the agent's apply_alignment writes that check too: its placement may still be aligned again)
-            m = json.load(open(mf)); m["alignment_check"] = {"key": regcheck._key("s1", m["he_path"]), "verdict": "local shifts"}
+            from stagent.align import AUTO_METHOD
+            m = json.load(open(mf)); m["alignment_check"] = {"key": regcheck._key("s1", m["he_path"]), "verdict": "local shifts", "auto_method": AUTO_METHOD}
             m["registration_by"] = "Claude"; json.dump(m, open(mf, "w"))
             st2 = check()
             assert st2["result"].get("new_alignment") and not st2["result"].get("same_as_automatic"), st2["result"]
-            m = json.load(open(mf)); m["registration_by"] = "auto"; json.dump(m, open(mf, "w"))
+            # placed by an earlier Align automatically (its check without today's method): aligning again is worth it
+            m = json.load(open(mf)); m["registration_by"] = "auto"; m["alignment_check"].pop("auto_method"); json.dump(m, open(mf, "w"))
+            st2 = check()
+            assert st2["result"].get("new_alignment") and st2["result"]["older_automatic"] and not st2["result"]["same_as_automatic"], st2["result"]
+            webapp._drop_view("s1"); x1 = reg(); assert x1.get("advise") == "align", x1
+            m = json.load(open(mf)); m["alignment_check"]["auto_method"] = AUTO_METHOD; json.dump(m, open(mf, "w"))
             st2 = check()
             assert not st2["result"].get("new_alignment") and st2["result"]["same_as_automatic"] and not st2["result"]["local_done"], st2["result"]
             m = json.load(open(mf)); assert not m["registration_checked"]["new_alignment"], m["registration_checked"]

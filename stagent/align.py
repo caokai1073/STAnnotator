@@ -259,6 +259,8 @@ def _window_offsets(sl, kind, pxy, um_per_px, n_windows=30, window_um=300.0, max
     return out
 
 
+AUTO_METHOD = 2   # Align automatically's way of placing (in its alignment check): an earlier one may place differently
+                  # (1, before 0.2.64: no size scan in the refinement), so aligning again is worth it there
 SIZE_SCAN = np.exp(np.linspace(-0.03, 0.03, 7))  # refine: sizes tried first around the candidate's, in 1% steps (0.5%
 SIZE_WINDOWS = 16                                 # off is under 40 um on a 15 mm section, in the first round's reach),
                                                   # each read in this many windows
@@ -580,7 +582,8 @@ def apply(s, cid, by="Claude"):
         w = json.load(open(_wfile(s, cid)))
         dump_json(dict(w, key=key, image=image), regcheck._file(s.sample_id))
         m = importer._meta(s.sample_id)
-        m["alignment_check"] = {"key": key, **{k: v for k, v in d.items() if k not in ("A", "offsets_um")},
+        m["alignment_check"] = {"key": key, **({"auto_method": AUTO_METHOD} if str(by).startswith("auto") else {}),
+                                **{k: v for k, v in d.items() if k not in ("A", "offsets_um")},
                                 "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
         dump_json(m, config.SAMPLES / s.sample_id / "meta.json", indent=1)
         r["deviation"] = {"verdict": d["verdict"], "advice": advice_lines(d)[1:]}

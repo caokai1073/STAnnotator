@@ -1608,6 +1608,7 @@ async def api_registration_check(req: Request):
                                               # (or, done already, the agent / a registration file)
                                               "same_as_automatic": bool((r.get("new_alignment") or {}).get("same_as_automatic")),
                                               "local_done": bool((r.get("new_alignment") or {}).get("local_done")),
+                                              "older_automatic": bool((r.get("new_alignment") or {}).get("older_automatic")),
                                               "read_share": (r.get("new_alignment") or {}).get("read_share")}
                 dump_json(mm, mf, indent=1)
             except (OSError, ValueError):
@@ -1631,6 +1632,7 @@ async def api_registration_check(req: Request):
                 "share_in_areas": r.get("share_in_areas"), "large_shift": r.get("large_shift"),
                 # unread windows the middle pass moves onto their nuclei (searched further, confirmed once moved)
                 "mid_windows": (r.get("correction") or {}).get("middle_pass_windows") or 0,
+                "older_automatic": bool((r.get("new_alignment") or {}).get("older_automatic")),
                 "local_share": align.LOCAL_SHARE,
                 # far off over most of the tissue (a rotation or scale error of the whole alignment): align again
                 "new_alignment": bool((r.get("new_alignment") or {}).get("advised")),
@@ -1688,7 +1690,9 @@ async def api_registration_local(req: Request):
                 fig = align.placement_figure(sample, f"{_sample_label(sample)} after the local registration: median "
                                              f"{st2['median_um']} um", "#2d6a45")
                 res |= {"figure": Path(fig).name, "after_median_um": st2["median_um"], "after_share_off": st2["share_off"],
-                        "after_read_share": st2.get("read_share")}
+                        "after_read_share": st2.get("read_share"),
+                        # large shifts the 600 um windows still find (not in the share of the 200 um windows read)
+                        "after_large_shift_windows": st2.get("large_shift_windows"), "after_large_shift_um": st2.get("large_shift_um")}
             except Exception as e:  # (the correction stands; only its figure is missing)
                 print(f"local registration of {sample}: no figure ({e})")
             JOBS[job].update(progress=1.0, stage="done", done=True, result=res)
@@ -4121,6 +4125,13 @@ def steps_of(s, sample=None):
                 reg = {"state": "todo", "advise": "local",
                        "detail": f"checked {rc['time'][:10]}: much of the tissue sits far from its nuclei{read}, as in a "
                                  "distorted or folded section; do the local registration (Check)"}
+            elif rc.get("older_automatic") and rc.get("verdict") != "fine":
+                # placed by an earlier Align automatically (no size scan then), off in places: aligning again may do
+                # better than moving the cells locally
+                reg = {"state": "todo", "advise": "align",
+                       "detail": f"checked {rc['time'][:10]}: the cells sit off their nuclei in places; this image was "
+                                 "aligned automatically by an earlier version, which now also fits the pixel size: "
+                                 "align it again (Align again), or do the local registration (Check)"}
             elif rc.get("new_alignment"):  # far off over most of the tissue: not done (the window's Align again closed)
                 reg = {"state": "todo", "advise": "align",
                        "detail": f"checked {rc['time'][:10]}: the cells sit far off their nuclei over most of the "
