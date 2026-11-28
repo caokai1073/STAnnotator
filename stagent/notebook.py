@@ -693,13 +693,15 @@ def field(p, C, S, sig, chunk=20000):     # Gaussian-weighted average at p of th
         out[k:k + chunk] = (wt @ S) / (wt.sum(1) + 0.1)[:, None]
     return out
 
-def displacement(p, fix):                  # large shifts first, then A (p - origin) + b and the local shifts
-    pre, loc = fix.get("pre"), fix.get("local")
+def displacement(p, fix):                  # large shifts first, then A (p - origin) + b and the local shifts, then the middle pass
+    pre, loc, mid = fix.get("pre"), fix.get("local"), fix.get("mid")
     d0 = field(p, np.asarray(pre["points_px"]), np.asarray(pre["shift_px"]), float(pre["sigma_px"])) if pre else np.zeros_like(p)
     q = p + d0
     out = d0 + (q - np.asarray(fix["origin"])) @ np.asarray(fix["A"]).T + np.asarray(fix["b"])
     if loc and loc["points_px"]:
         out += field(q, np.asarray(loc["points_px"]), np.asarray(loc["shift_px"]), float(loc["sigma_px"]))
+    if mid and mid["points_px"]:
+        out = out + field(p + out, np.asarray(mid["points_px"]), np.asarray(mid["shift_px"]), float(mid["sigma_px"]))
     return out
 
 pxy = xy @ A_IMPORT[:, :2].T + A_IMPORT[:, 2]

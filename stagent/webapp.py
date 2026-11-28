@@ -1623,6 +1623,8 @@ async def api_registration_check(req: Request):
                 "windows_off": r.get("windows_off"), "trusted_windows": r.get("trusted_windows"),
                 "share_off": round(r.get("windows_off", 0) / max(r.get("trusted_windows") or 0, 1), 3),
                 "share_in_areas": r.get("share_in_areas"), "large_shift": r.get("large_shift"),
+                # unread windows the middle pass moves onto their nuclei (searched further, confirmed once moved)
+                "mid_windows": (r.get("correction") or {}).get("middle_pass_windows") or 0,
                 "local_share": align.LOCAL_SHARE,
                 # far off over most of the tissue (a rotation or scale error of the whole alignment): align again
                 "new_alignment": bool((r.get("new_alignment") or {}).get("advised")),

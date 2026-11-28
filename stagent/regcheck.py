@@ -13,9 +13,12 @@ counts only where its peak is unique (crypts repeat, so a shift by one crypt can
 windows in it found no offset they trust.
 summary(): the areas, and the offsets by structure (focus groups of types: crypts are where the epithelium is,
 vessels where the endothelium is; their nuclei have a clear pattern, so a shift shows first there) and by region.
-correction(): first the large shifts of the coarse pass, as a smooth field ("pre"); then, with the cells moved by
-it (the fine windows they moved in measured again), affine + a smooth field of the local shifts (Gaussian-weighted,
-fading out away from the windows), as importer.apply_registration_fix applies it. Nothing here moves a cell.
+correction(): first the large shifts of the coarse pass, as a smooth field ("pre"); then, with the cells moved by it
+(the fine windows they moved in measured again), affine + a smooth field of the local shifts (Gaussian-weighted,
+fading out away from the windows); last the middle pass ("mid") over the fine windows this leaves unread: larger
+windows searched further, their shifts taken where the peak stands out of the correlation surface and agrees with
+their neighbors', and that their windows confirm once moved. importer.apply_registration_fix applies it in this
+order. Nothing here moves a cell.
 
 The offsets of a placement are kept in the sample's folder (regcheck.json) until the cells move or the image changes.
 """
@@ -43,6 +46,16 @@ CHECK_ROUNDS = 2          # the correction checked: the cells moved by it, their
 STAYED_SHARE = 0.6        # offset stays (still off, at least this share of it, pointing the same way) is a false reading
 STAYED_COS = 0.7          # (a repeating structure matched one period off): left alone, its cells stay, and the field is
                           # made again without it. A reading that jumps elsewhere proves nothing: the prediction stands
+MID_WINDOW_UM = 400    # the middle pass (correction), over the fine windows no offset is read on (after the large
+MID_SEARCH_UM = 100    # shifts): windows of this side every WINDOW_UM, searched this far. In loose tissue few cells
+MID_MIN_CELLS = 80     # match a nucleus on the image (a tester's UC1: the vessel walls only), so the correlation stays
+MID_Z = 5.0            # low (0.05-0.15) though its peak stands out: a window counts by how far its peak stands above
+MID_Z_GROW = 3.0       # the surface (sd above its median: MID_Z for a seed; cells shuffled in their window reach 4.1 in
+MID_Z_GAIN = 3.0       # 99% of windows, at most 4.9), MID_Z_GAIN above the value at zero shift, its peak inside the
+MID_AGREE_UM = 10      # search; a seed agrees within MID_AGREE_UM with 2 or more neighbors' peaks; neighbors of the
+MID_STILL_UM = 5       # windows taken, agreeing with one of them and MID_Z_GROW above, are taken too (again and again).
+MID_CONFIRM_UM = 8     # A window that stands out at a shift under MID_STILL_UM is in place (an anchor). Kept only when,
+                       # measured again with its cells moved, its peak is within MID_CONFIRM_UM of zero
 REALIGN_READ = 0.4     # a new alignment is advised when the fine windows read their offset on less than this share
 REALIGN_BEYOND = 0.3   # of the tissue and at least this share find no peak within SEARCH_UM: the cells are far off over
                        # most of the tissue, as a rotation or scale error of the whole alignment puts them. Measured on
@@ -215,7 +228,8 @@ def _scan(sl, kind, px, py, grid, say=None, keys=None, coarse=False):
     (x0, y0), tile, nx = grid["origin_px"], grid["tile_px"], grid["nx"]
     tj, ti = ((px - x0) // tile).astype(int), ((py - y0) // tile).astype(int)
     inside = (tj >= 0) & (tj < nx) & (ti >= 0)
-    groups = pd.Series(np.where(inside)[0]).groupby((ti * nx + tj)[inside]).indices
+    idx = np.where(inside)[0]   # (groupby's indices are positions in idx, not the cells': mapped back; a cell moved off
+    groups = {k: idx[v] for k, v in pd.Series(idx).groupby((ti * nx + tj)[inside]).indices.items()}  # the grid shifted them all)
     step = COARSE_STEP_UM if coarse else 1
     W, R = int((COARSE_WINDOW_UM if coarse else WINDOW_UM) / step), int((COARSE_SEARCH_UM if coarse else SEARCH_UM) / step)
     least = MIN_CELLS * (COARSE_WINDOW_UM / WINDOW_UM) ** 2 / 4 if coarse else MIN_CELLS
@@ -403,6 +417,24 @@ def summary(s, focus=None, version=None, progress=None):
                           "structures": {k2: int(v) for k2, v in tags.items()}, "regions": {str(k2): int(v) for k2, v in regs.items()},
                           "correlation": round(float(np.median(b[c, 6])), 2), "large_shift": True,
                           "center_px": [round(float(b[c, 2].mean())), round(float(b[c, 3].mean()))]})
+    mid_rows = fix.get("mid_windows") or []
+    if mid_rows:  # the middle pass's shifts (fine windows unread, searched further): groups of neighboring windows
+        m = np.asarray(mid_rows, float)
+        at = {(int(i), int(j)): n for n, (i, j) in enumerate(a[:, :2])}
+        for comp in _areas(m, m[:, 4:6], np.zeros(len(m), bool)):
+            c = np.array(comp)
+            off = np.hypot(*m[c, 4:6].T)
+            mine = [at[(int(i), int(j))] for i, j in m[c, :2] if (int(i), int(j)) in at]
+            tags = pd.Series([t for t in tag[mine] if t]).value_counts()
+            regs = pd.Series(top_region[mine]).value_counts()
+            areas.append({"id": "", "windows": len(c), "window_um": MID_WINDOW_UM, "half_px": MID_WINDOW_UM / 2 / w["um_per_px"],
+                          "box_px": [round(float(f(m[c, k2]))) for f, k2 in ((np.min, 2), (np.min, 3), (np.max, 2), (np.max, 3))],
+                          "median_offset_um": round(float(np.median(off)), 1), "max_offset_um": round(float(off.max()), 1),
+                          "direction_um": [round(float(x), 1) for x in np.median(m[c, 4:6], 0)],
+                          "local_after_affine_um": round(float(np.median(off)), 1),
+                          "structures": {k2: int(v) for k2, v in tags.items()}, "regions": {str(k2): int(v) for k2, v in regs.items()},
+                          "prominence_sd": round(float(np.median(m[c, 6])), 1), "large_shift": True, "middle_pass": True,
+                          "center_px": [round(float(m[c, 2].mean())), round(float(m[c, 3].mean()))]})
     areas.sort(key=lambda x: -x["windows"] * (x.get("window_um", w["window_um"]) / w["window_um"]) ** 2)
     for k, x in enumerate(areas):
         x["id"] = f"L{k + 1}"
@@ -442,7 +474,7 @@ def summary(s, focus=None, version=None, progress=None):
             # the alignment check's rule for a local registration (align.LOCAL_SHARE): the share of the windows in
             # areas of 2 or more neighboring windows off, or a large shift
             "share_in_areas": round(sum(len(c) for c in comps if len(c) >= 2) / max(int(trusted.sum()), 1), 3),
-            "large_shift": bool(big.any()), "median_offset_um": round(float(np.median(raw[trusted])), 1) if trusted.any() else None,
+            "large_shift": bool(big.any() or mid_rows), "median_offset_um": round(float(np.median(raw[trusted])), 1) if trusted.any() else None,
             "affine_part": affine, "areas": areas[:15], "n_areas": len(areas),
             "noise_windows": int((noise & (a[:, 6] >= MIN_CORR)).sum()),
             "beyond_search_share": round(beyond, 3),
@@ -471,6 +503,8 @@ def summary(s, focus=None, version=None, progress=None):
             "by_region": {str(r): stats(top_region == r) for r in pd.unique(top_region)},
             "correction": {"moves_cells_um_median": fix["moved_um_median"], "moves_cells_um_max": fix["moved_um_max"],
                            "checked_windows": fix["checked_windows"],
+                           # unread windows the middle pass moves onto their nuclei (confirmed by measuring again)
+                           "middle_pass_windows": len(mid_rows),
                            "false_readings": {"windows": int(false.sum()),
                                               "centers_px": [[round(float(x)), round(float(y))] for x, y in a[false, 2:4]],
                                               "offsets_um": [[float(x), float(y)] for x, y in a[false, 4:6]]},
@@ -481,7 +515,9 @@ def summary(s, focus=None, version=None, progress=None):
             "note": "offset = where the nuclei sit relative to the cell centroids (+dx right, +dy down, um); a window's mean "
                     f"offset is about 1 um when the cells sit on their nuclei; areas: neighboring windows off by >= {OFF_UM:g} um; "
                     f"large_shift areas: {COARSE_WINDOW_UM:g} um windows off by {COARSE_MIN_UM:g}-{COARSE_SEARCH_UM} um, beyond the "
-                    f"{SEARCH_UM} um the fine windows look; "
+                    f"{SEARCH_UM} um the fine windows look (middle_pass ones: {MID_WINDOW_UM:g} um windows over the fine windows "
+                    f"unread, searched to {MID_SEARCH_UM} um, taken where their peak stands out (prominence_sd) and agrees with "
+                    "their neighbors, and confirmed once moved); "
                     "new_alignment.advised: the cells are far off over most of the tissue, align the image again instead of the "
                     "local correction; correction: measured again with the cells moved by it (windows_off_after, "
                     "median_offset_after_um) on the windows read (checked_share of them); "
@@ -544,13 +580,14 @@ def _rescan(w, p, q):
     return {(int(r[0]), int(r[1])): r for r in new}, keys
 
 
-def _remeasure(sample_id, w, pre):
-    """w with its fine windows measured again where the large shifts move the cells (by more than 1 um)."""
-    k = (w["key"], json.dumps(pre))
+def _remeasure(sample_id, w, pre, mid=None):
+    """w with its fine windows measured again where the large shifts (and the middle pass) move the cells (by more
+    than 1 um)."""
+    k = (w["key"], json.dumps(pre), json.dumps(mid))
     if k not in _moved:
         cells = pd.read_parquet(config.SAMPLES / sample_id / "cells.parquet", columns=["px", "py"])
         p = cells[["px", "py"]].to_numpy()
-        q = p + _field(p, np.asarray(pre["points_px"]), np.asarray(pre["shift_px"]), pre["sigma_px"])
+        q = _premove(p, pre, mid)
         new, keys = _rescan(w, p, q)
         nx = w["nx"]
         rows = {(r[0], r[1]): r for r in w["windows"] if r[0] * nx + r[1] not in keys}
@@ -558,6 +595,95 @@ def _remeasure(sample_id, w, pre):
         _moved.clear()
         _moved[k] = dict(w, windows=list(rows.values()))
     return _moved[k]
+
+
+def _prominence(win, R):
+    """The peak of a correlation surface (search R): (dx, dy) in steps, how far it and the value at zero stand above
+    the surface (sd above its median, away from the peak), and whether it lies on the edge of the search."""
+    i, j = np.unravel_index(np.argmax(win), win.shape)
+    yy, xx = np.mgrid[:win.shape[0], :win.shape[1]]
+    away = np.hypot(yy - i, xx - j) >= 10
+    med, sd = np.median(win[away]), win[away].std() + 1e-9
+    return int(j - R), int(i - R), float((win.max() - med) / sd), float((win[R, R] - med) / sd), max(abs(i - R), abs(j - R)) >= R
+
+
+def _mid(sample_id, w2, q):
+    """The middle pass on w2 (the fine windows with the cells at q, as the rest of the correction moves them): MID_WINDOW_UM windows on the corners of the
+    fine grid next to the fine windows unread, each read by how far its peak stands out (_prominence); the field of
+    the shifts taken (image pixels; anchors at zero: the fine windows read and the middle windows in place) and their
+    rows [i, j, cx, cy, dx_um, dy_um, z], or (None, [])."""
+    a, mu, coef, *_, noise, D = _analyse(w2)
+    upp, tile, nx, (x0, y0) = w2["um_per_px"], w2["tile_px"], w2["nx"], w2["origin_px"]
+    if not noise.any() or (~noise).sum() < 3:
+        return None, []
+    # the part one registration fixes (the affine of the windows read), which the correction applies after this pass
+    # to every cell: a window's shift counts beyond it only (else a shift of the whole section is moved twice there)
+    aff_at = lambda cx, cy: np.r_[np.array([cx, cy]) * upp / 1000 - mu, 1.0] @ coef   # um
+    fw = ((q[:, 1] - y0) // tile).astype(int) * nx + ((q[:, 0] - x0) // tile).astype(int)
+    groups = pd.Series(np.arange(len(q))).groupby(fw).indices
+    sl = render.slide(w2["image"])
+    S, W, k = MID_SEARCH_UM, int(MID_WINDOW_UM + 2 * MID_SEARCH_UM), MID_WINDOW_UM / WINDOW_UM / 2
+    half = (MID_WINDOW_UM / 2 + S) / upp
+
+    def cells_at(i, j):  # the cells of the middle window centered on corner (i, j): the fine windows around it
+        rows = [groups[g] for di in range(-int(k), int(k)) for dj in range(-int(k), int(k))
+                if (g := (i + di) * nx + (j + dj)) in groups and 0 <= j + dj < nx]
+        return np.concatenate(rows) if rows else np.zeros(0, int)
+
+    def read(i, j, pts):  # cx, cy, the shift beyond the affine part (um), z, z at zero, on the edge
+        cx, cy = x0 + j * tile, y0 + i * tile
+        if len(pts) < MID_MIN_CELLS or cx - half < 0 or cy - half < 0 or cx + half > sl.W0 or cy + half > sl.H0:
+            return None
+        dx, dy, z, z0, edge = _prominence(xcorr(sl, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
+        ax, ay = aff_at(cx, cy)
+        return cx, cy, dx - ax, dy - ay, z, z0, edge
+    corners = sorted({(int(i) + di, int(j) + dj) for i, j in a[noise, :2] for di in (0, 1) for dj in (0, 1)})
+    got = {}
+    for i, j in corners:
+        r = read(i, j, q[cells_at(i, j)])
+        if r is not None:
+            got[(i, j)] = r                        # cx, cy, dx, dy, z, z0, edge
+    if not got:
+        return None, []
+    nbs = lambda key: [(key[0] + di, key[1] + dj) for di in (-1, 0, 1) for dj in (-1, 0, 1) if (di or dj) and (key[0] + di, key[1] + dj) in got]
+    near = lambda u, v: np.hypot(u[2] - v[2], u[3] - v[3]) <= MID_AGREE_UM
+    moving = lambda r, z: not r[6] and r[4] >= z and r[4] - r[5] >= MID_Z_GAIN and np.hypot(r[2], r[3]) >= MID_STILL_UM
+    take = {key for key, r in got.items() if moving(r, MID_Z) and sum(near(r, got[n]) for n in nbs(key)) >= 2}
+    grow = True
+    while grow:
+        grow = False
+        for key, r in got.items():
+            if key not in take and moving(r, MID_Z_GROW) and any(n in take and near(r, got[n]) for n in nbs(key)):
+                take.add(key); grow = True
+    if not take:
+        return None, []
+    still = [r[:2] for key, r in got.items() if not r[6] and r[4] >= MID_Z and np.hypot(r[2], r[3]) < MID_STILL_UM]
+    anchors = np.r_[a[~noise, 2:4], np.asarray(still, float).reshape(-1, 2)]
+    sig = FIELD_SIGMA * tile
+
+    def field(keys):  # each window's shift at its centre and at the centres of its 4 fine windows (points 100 um
+        # apart: the Gaussian field does not sag between them), unless a window read or in place sits there
+        pts = {}
+        for key in keys:
+            cx, cy, dx, dy = got[key][:4]
+            for ox, oy in ((0, 0), (-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)):
+                pts.setdefault((round(cx + ox * tile, 1), round(cy + oy * tile, 1)), []).append((dx, dy))
+        busy = {(round(float(u), 1), round(float(v), 1)) for u, v in anchors}
+        P = [k2 for k2 in pts if k2 not in busy]
+        C = np.r_[np.asarray(P, float).reshape(-1, 2), anchors]
+        r = np.r_[np.asarray([np.mean(pts[k2], 0) for k2 in P], float).reshape(-1, 2) / upp, np.zeros((len(anchors), 2))]
+        return {"points_px": C.round(1).tolist(), "shift_px": _spread(C, r, sig).round(3).tolist(), "sigma_px": sig}
+    f = field(sorted(take))
+    for key in sorted(take):  # measured again with its cells moved: the peak at zero now?
+        idx = cells_at(*key)
+        r = read(*key, _premove(q[idx], None, f))
+        if r is None or r[6] or np.hypot(r[2], r[3]) > MID_CONFIRM_UM:
+            take.discard(key)
+    if not take:
+        return None, []
+    keys = sorted(take)
+    return field(keys), [[int(i), int(j), round(float(got[(i, j)][0]), 1), round(float(got[(i, j)][1]), 1),
+                          int(got[(i, j)][2]), int(got[(i, j)][3]), round(float(got[(i, j)][4]), 2)] for i, j in keys]
 
 
 _checked = {}  # (placement key, pre) -> the correction, checked by measuring again
@@ -604,7 +730,7 @@ def correction(sample_id, w=None):
         if pre:
             fix = {"pre": pre} | fix
         mv = displacement(p, fix)
-        new, _ = _rescan(w, p, p + mv)
+        new, rescanned = _rescan(w, p, p + mv)
         pred_raw, pred = a[:, 4:6] - at, D - at              # as the field predicts
         meas_raw, meas, got = pred_raw.copy(), pred.copy(), np.zeros(len(a), bool)
         for m, key in enumerate(ij):
@@ -625,31 +751,49 @@ def correction(sample_id, w=None):
         if not bad.any() or rnd == CHECK_ROUNDS:
             break
         false |= bad
+    # the middle pass on what this leaves unread (the fine windows with the cells moved by it, measured again), added
+    # last: it neither moves the part the affine fixes twice nor turns the fine readings beside it into noise
+    rows = {(int(x[0]), int(x[1])): x for x in w["windows"] if int(x[0]) * w["nx"] + int(x[1]) not in rescanned}
+    mid, mid_rows = _mid(sample_id, dict(w, windows=list((rows | new).values())), p + mv)
+    if mid:
+        fix = fix | {"mid": mid}
+        mv = displacement(p, fix)
     out = fix | {"moved_um_median": round(float(np.median(np.hypot(*mv.T)) * upp), 1),
                  "moved_um_max": round(float(np.hypot(*mv.T).max() * upp), 1),
                  "after_um": after, "after_raw_um": after_raw, "trusted_after": ~noise & ~false,
-                 "false_windows": [list(ij[m]) for m in np.where(false)[0]], "checked_windows": int(checked.sum())}
+                 "false_windows": [list(ij[m]) for m in np.where(false)[0]], "checked_windows": int(checked.sum()),
+                 "mid_windows": mid_rows}
     _checked.clear()
     _checked[k] = out
     return out
 
 
-FIX_KEYS = ("pre", "origin", "A", "b", "local")  # what a correction keeps (and importer.apply_registration_fix takes)
+FIX_KEYS = ("pre", "mid", "origin", "A", "b", "local")  # what a correction keeps (and importer.apply_registration_fix takes)
 
 
 def displacement(p, fix, chunk=20000):
-    """How far the correction moves points p (image pixels): the large shifts (pre), then, where they put the
-    points, A (p - origin) + b + the local field."""
+    """How far the correction moves points p (image pixels): the large shifts (pre), then, where they put the points,
+    A (p - origin) + b + the local field, then, where all these put them, the middle pass (mid)."""
     p = np.asarray(p, float)
-    pre = fix.get("pre")
-    d0 = _field(p, np.asarray(pre["points_px"]), np.asarray(pre["shift_px"]), float(pre["sigma_px"]), chunk) if pre \
-        else np.zeros_like(p)
+    d0 = _premove(p, fix.get("pre"), None, chunk) - p
     q = p + d0
     out = d0 + (q - np.asarray(fix["origin"])) @ np.asarray(fix["A"]).T + np.asarray(fix["b"])
     loc = fix.get("local")
     if loc and loc["points_px"]:
         out += _field(q, np.asarray(loc["points_px"]), np.asarray(loc["shift_px"]), float(loc["sigma_px"]), chunk)
+    mid = fix.get("mid")
+    if mid and mid["points_px"]:
+        out = out + _field(p + out, np.asarray(mid["points_px"]), np.asarray(mid["shift_px"]), float(mid["sigma_px"]), chunk)
     return out
+
+
+def _premove(p, pre, mid, chunk=20000):
+    """Points p moved by the large shifts (pre), then by the middle pass (mid) where pre put them."""
+    q = np.asarray(p, float)
+    for f in (pre, mid):
+        if f and f["points_px"]:
+            q = q + _field(q, np.asarray(f["points_px"]), np.asarray(f["shift_px"]), float(f["sigma_px"]), chunk)
+    return q
 
 
 def _field(p, C, S, sig, chunk=20000):
@@ -684,7 +828,19 @@ def figure(s, info, version=None):
     off = np.hypot(a[:, 4], a[:, 5])
     good = a[:, 6] >= MIN_CORR
     x0, y0 = w["origin_px"]
-    ny = int(a[:, 0].max()) + 1
+    ci, cj = ((py - y0) // tile).astype(int), ((px - x0) // tile).astype(int)
+    ny = max(int(a[:, 0].max()), int(ci.max())) + 1
+    # where nothing was read: windows measured whose offset is not trusted (dark grey) and windows with too few cells
+    # to measure (light grey); the local registration does not move the cells there (the middle pass may)
+    from matplotlib.colors import ListedColormap
+    U = np.full((ny, w["nx"]), np.nan)
+    ok = (ci >= 0) & (cj >= 0) & (cj < w["nx"])
+    U[ci[ok], cj[ok]] = 0
+    U[a[:, 0].astype(int), a[:, 1].astype(int)] = np.nan
+    noise = _analyse(w)[5]
+    U[a[noise, 0].astype(int), a[noise, 1].astype(int)] = 1
+    ax.imshow(U, extent=(x0, x0 + w["nx"] * tile, y0 + ny * tile, y0), cmap=ListedColormap(["#d0d0d0", "#7a7a7a"]),
+              vmin=0, vmax=1, interpolation="nearest", alpha=0.55)
     G = np.full((ny, w["nx"]), np.nan)
     G[a[good, 0].astype(int), a[good, 1].astype(int)] = off[good]
     G[G < 3] = np.nan  # windows on their nuclei stay clear
@@ -704,6 +860,7 @@ def figure(s, info, version=None):
     ax.set_xlim(bx0, bx1); ax.set_ylim(by1, by0); ax.set_xticks([]); ax.set_yticks([])
     ax.set_title(f"offset of the nuclei from the cells per {w['window_um']:g} um window; "
                  f"{info['windows_off']} of {info['trusted_windows']} windows off; verdict: {info['verdict']}"
+                 f"\ngrey: offset not read ({int(noise.sum())} windows); light grey: fewer than {MIN_CELLS} cells"
                  + (f"\n{len(fr)} false reading(s), dotted: the offset stayed with the cells moved" if fr else ""), fontsize=9)
     if areas:
         fix = correction(s.sample_id, w)
