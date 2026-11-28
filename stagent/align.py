@@ -455,6 +455,7 @@ def window_stats(w):
     t = raw[trusted]
     return {"median_um": round(float(np.median(t)), 1) if len(t) else None,
             "share_off": round(float(((tot >= regcheck.OFF_UM) & trusted).sum() / max(int(trusted.sum()), 1)), 3),
+            "read_share": round(float(trusted.mean()), 3) if len(trusted) else None,  # (the rest: no offset read)
             "large_shift_windows": int(big.sum()),
             "large_shift_um": round(float(np.hypot(b[big, 4], b[big, 5]).max()), 0) if big.any() else None}
 

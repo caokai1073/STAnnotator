@@ -1679,7 +1679,8 @@ async def api_registration_local(req: Request):
                 st2 = align.window_stats(regcheck.windows(sample))
                 fig = align.placement_figure(sample, f"{_sample_label(sample)} after the local registration: median "
                                              f"{st2['median_um']} um", "#2d6a45")
-                res |= {"figure": Path(fig).name, "after_median_um": st2["median_um"], "after_share_off": st2["share_off"]}
+                res |= {"figure": Path(fig).name, "after_median_um": st2["median_um"], "after_share_off": st2["share_off"],
+                        "after_read_share": st2.get("read_share")}
             except Exception as e:  # (the correction stands; only its figure is missing)
                 print(f"local registration of {sample}: no figure ({e})")
             JOBS[job].update(progress=1.0, stage="done", done=True, result=res)

@@ -7640,14 +7640,19 @@ async function checkRegistrationShow(sample, note, more, opts) {
   const little = helps == null ? r.after_median_um != null && r.median_offset_um - r.after_median_um < 1
     : helps <= 0 || (r.share_in_areas != null ? r.share_in_areas < (r.local_share || 0.05) && !r.large_shift
       : r.share_off < (r.local_share || 0.05) && (r.max_offset_um || 0) < 10);
-  if (r.median_offset_um != null && r.median_offset_um <= 3 && little)
-    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off, too little to correct.`, [close]);
+  // where no offset could be read (few nuclei on the image, torn or folded tissue) nothing moves the cells: said
+  const unreadNote = r.read_share != null && r.read_share < 0.8 ? ` No offset could be read on ${Math.round(100 * (1 - r.read_share))}% of the tissue (few nuclei on the image, or torn or folded tissue): the local registration cannot move the cells there. A piece torn off can be moved on its own: outline its cells as a region and ask the agent to fit it.` : "";
+  if (r.median_offset_um != null && r.median_offset_um <= 3 && little)  // (scattered windows the correction would still
+    // bring back, 2 or more: the user may correct them anyway)
+    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off (${r.windows_off} of ${r.trusted_windows} windows, up to ${r.max_offset_um} µm), too little to need a correction.` +
+      (helps != null && helps >= 2 ? ` Correct them anyway moves the cells onto their nuclei there (windows off: about ${r.after_windows_off} after).` : "") + unreadNote,
+      [...(helps != null && helps >= 2 ? [["Correct them anyway", false, async () => { $("rgDlg").close(); await localRegistration(sample); }]] : []), close]);
   if ((r.after_median_um != null && r.after_median_um > 10) || (helps != null && helps <= 0))  // the correction would not bring them onto their nuclei
     return regDialog(sample, title, r.figure, `The cells sit off their nuclei (median ${r.median_offset_um} µm) and a local correction would not bring them back: align the image again (Steps → Image → Align, or a registration file).`, [close]);
   const what = r.verdict === "global" ? "The whole tissue is slightly off its nuclei" : `${r.n_areas} area(s) sit off their nuclei`;
   const gain = helps != null && r.trusted_windows ? `windows off their nuclei: ${r.windows_off} of ${r.trusted_windows}, about ${r.after_windows_off} after`
     : `the median offset goes from ${r.median_offset_um} to about ${r.after_median_um} µm`;
-  regDialog(sample, title, r.figure, `${what} (up to ${r.max_offset_um} µm). The local registration moves the cells onto their nuclei there (up to ${r.moves_um_max} µm; ${gain}); regions keep their cells. You see the result before you accept it.`,
+  regDialog(sample, title, r.figure, `${what} (up to ${r.max_offset_um} µm). The local registration moves the cells onto their nuclei there (up to ${r.moves_um_max} µm; ${gain}); regions keep their cells. You see the result before you accept it.` + unreadNote,
     [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
 }
 async function localRegistration(sample, kept) {  // the local correction measured, checked and applied; true when applied.
@@ -7676,14 +7681,22 @@ async function localRegistrationRun(sample, kept) {
       return true;
     }
     toast("", 1);
+    // where no offset could be read (few nuclei, torn or folded tissue) the cells stayed: said, with what can move them
+    const unread = r.after_read_share != null ? 1 - r.after_read_share : 0;
+    const again = (r.after_share_off || 0) >= 0.02 || unread >= 0.3;  // another round may help: Check offers it when it does
     regDialog(sample, `${who}: the result`, r.figure,
-      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows still off. Accept keeps it; Undo puts the cells back where they were before.`,
+      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows read still off.` +
+      (unread >= 0.2 ? ` No offset could be read on ${Math.round(100 * unread)}% of the tissue (few nuclei on the image, or torn or folded tissue): the cells there stay where they were. A piece torn off can be moved on its own: outline its cells as a region and ask the agent to fit it.` : "") +
+      ` Accept keeps it; Undo puts the cells back where they were before.` +
+      (again ? ` Accept and check again measures the tissue anew: another round starts from where this one left the cells.` : ""),
       [["Undo", false, async () => {
         await post(`/api/sample/${encodeURIComponent(sample)}/registration/local/undo`, {});
         $("rgDlg").close();
         if (st.sample && st.sample.sample_id === sample) await afterPlacement();
         loadStepsSoon(); toast("The local registration was undone: the cells are back where they were", 6000);
-      }], ["Accept", true, async () => { $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); }]]);
+      }], ...(again && st.sample && st.sample.sample_id === sample && st.sid ? [["Accept and check again", false, async () => {
+        $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); await checkRegistration();
+      }]] : []), ["Accept", true, async () => { $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); }]]);
     return true;
   }
 }
