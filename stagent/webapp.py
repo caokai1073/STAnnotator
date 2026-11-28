@@ -1664,8 +1664,7 @@ async def api_registration_local(req: Request):
         try:
             say = lambda f, m: JOBS[job].update(progress=round(0.7 * f, 3), stage=m)
             w = regcheck.windows(sample, say)
-            JOBS[job].update(progress=0.75, stage="checking the correction (the cells moved and measured again)")
-            f = regcheck.correction(sample, w)
+            f = regcheck.correction(sample, w, lambda fr, m: JOBS[job].update(progress=round(0.7 + 0.1 * fr, 3), stage=m))
             fix = {k: f[k] for k in regcheck.FIX_KEYS if k in f}
             sd = config.SAMPLES / sample
             keep = sd / "align" / "before_local"   # the placement before, for Undo in the result window

@@ -363,7 +363,8 @@ def summary(s, focus=None, version=None, progress=None):
     """What windows() found, for the agent and the review: the affine part, the areas off their nuclei (with the
     structures and regions in them), offsets by structure and by region, and what the correction would do."""
     try:
-        w = windows(s.sample_id, progress)
+        say = progress or (lambda f, m: None)
+        w = windows(s.sample_id, lambda f, m: say(0.5 * f, m))
     except ValueError as e:  # no image, or Visium bins
         return {"error": str(e)}
     if not w["windows"]:
@@ -395,7 +396,7 @@ def summary(s, focus=None, version=None, progress=None):
                 "max_offset_um": round(float(tot[sel].max()), 1),
                 "share_off": round(float((tot[sel] >= OFF_UM).mean()), 3)}
     b, big, _ = _large(w)
-    fix = correction(s.sample_id, w)
+    fix = correction(s.sample_id, w, lambda f, m: say(0.5 + 0.5 * f, m))
     fw = {tuple(x) for x in fix["false_windows"]}   # offsets that stayed with the cells moved: not a shift
     false = np.array([(int(i), int(j)) in fw for i, j in a[:, :2]], bool)
     in_big = np.zeros(len(a), bool)   # fine windows inside a large shift: reported with it
@@ -625,7 +626,7 @@ def _prominence(win, R):
     return int(j - R), int(i - R), float((win.max() - med) / sd), float((win[R, R] - med) / sd), max(abs(i - R), abs(j - R)) >= R
 
 
-def _mid(sample_id, w2, q):
+def _mid(sample_id, w2, q, progress=None):
     """The middle pass on w2 (the fine windows with the cells at q, as the rest of the correction moves them): MID_WINDOW_UM windows on the corners of the
     fine grid next to the fine windows unread, each read by how far its peak stands out (_prominence); the field of
     the shifts taken (image pixels; anchors at zero: the fine windows read and the middle windows in place) and their
@@ -653,8 +654,11 @@ def _mid(sample_id, w2, q):
             return None
         return (cx, cy) + _prominence(xcorr(sl, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
     corners = sorted({(int(i) + di, int(j) + dj) for i, j in a[noise, :2] for di in (0, 1) for dj in (0, 1)})
+    say = progress or (lambda f, m: None)
     got = {}
-    for i, j in corners:
+    for n, (i, j) in enumerate(corners):
+        if n % 25 == 0:
+            say(0.9 * n / len(corners), f"where nothing was read: larger windows, {n} of {len(corners)}")
         r = read(i, j, q[cells_at(i, j)])
         if r is not None:
             got[(i, j)] = r                        # cx, cy, dx, dy, z, z0, edge
@@ -689,6 +693,7 @@ def _mid(sample_id, w2, q):
         r = np.r_[np.asarray([np.mean(pts[k2], 0) for k2 in P], float).reshape(-1, 2) / upp, np.zeros((len(anchors), 2))]
         return {"points_px": C.round(1).tolist(), "shift_px": _spread(C, r, sig).round(3).tolist(), "sigma_px": sig}
     f = field(sorted(take))
+    say(0.92, f"where nothing was read: {len(take)} shifted area window(s) measured again with the cells moved")
     for key in sorted(take):  # measured again with its cells moved: the peak at zero now?
         idx = cells_at(*key)
         r = read(*key, _premove(q[idx], None, f))
@@ -713,7 +718,7 @@ def _mid_fine(mid_rows, w):
 _checked = {}  # (placement key, pre) -> the correction, checked by measuring again
 
 
-def correction(sample_id, w=None):
+def correction(sample_id, w=None, progress=None):
     """The correction of the current placement: "pre": the large shifts (or none), then {"origin", "A", "b"} (affine
     part, image pixels, as importer.apply_registration_fix takes it) and "local": the local shifts at the trusted
     windows (image pixels), spread with a Gaussian of one window and fading out away from them. Also how far it moves
@@ -726,11 +731,14 @@ def correction(sample_id, w=None):
     there the prediction stands. "false_windows": those windows [i, j]; "checked_windows": how many were checked;
     "after_um" / "after_raw_um": the offsets with the cells moved (that count / as measured; measured where the
     measure is clear, else predicted; windows the correction does not move keep theirs); "trusted_after": the windows those count at (not noise, not false)."""
+    say = progress or (lambda f, m: None)   # (fraction 0-1, stage), for the page's bar: this takes a minute or two
     w = w or windows(sample_id)
     pre = _pre(w)
     k = (w["key"], json.dumps(pre))
     if k in _checked:
         return _checked[k]
+    if pre:
+        say(0.02, "measuring again where the large shifts move the cells")
     w2 = _remeasure(sample_id, w, pre) if pre else w
     a, mu, coef, aff, res, noise, D = _analyse(w2)
     upp = w["um_per_px"]
@@ -746,6 +754,7 @@ def correction(sample_id, w=None):
     ij = [(int(i), int(j)) for i, j in a[:, :2]]
     false, checked = np.zeros(len(a), bool), np.zeros(len(a), bool)
     for rnd in range(CHECK_ROUNDS + 1):
+        say(0.15 + 0.15 * rnd, f"checking the correction: the cells moved and measured again (round {rnd + 1})")
         rr = np.where(false[:, None], 0.0, r)                # a false reading: its cells stay where they are
         S = _spread(C, rr[use] / upp, sig)
         fix = {"origin": origin, "A": A.tolist(), "b": (coef[2] / upp).tolist(),
@@ -778,7 +787,8 @@ def correction(sample_id, w=None):
     # the middle pass on what this leaves unread (the fine windows with the cells moved by it, measured again), added
     # last: it neither moves the part the affine fixes twice nor turns the fine readings beside it into noise
     rows = {(int(x[0]), int(x[1])): x for x in w["windows"] if int(x[0]) * w["nx"] + int(x[1]) not in rescanned}
-    mid, mid_rows = _mid(sample_id, dict(w, windows=list((rows | new).values())), p + mv)
+    mid, mid_rows = _mid(sample_id, dict(w, windows=list((rows | new).values())), p + mv,
+                         lambda f, m: say(0.6 + 0.38 * f, m))
     if mid:
         fix = fix | {"mid": mid}
         mv = displacement(p, fix)
