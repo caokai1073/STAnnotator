@@ -78,6 +78,8 @@ try:
         assert not reg().get("check_pending")  # (asked once)
         if paired:
             assert reg()["state"] == "optional" and "quick check" in reg()["detail"], reg()  # (not a step to do)
+        else:  # off: the full check decides (Check), not Align again yet
+            assert reg()["state"] == "todo" and not reg().get("advise") and "Check" in reg()["detail"], reg()
         st = check()  # Check: the full check
         assert not st.get("error"), st["error"]
         res = st["result"]
@@ -99,13 +101,19 @@ try:
             st2 = check()
             assert not st2["result"].get("new_alignment") and st2["result"]["same_as_automatic"] and not st2["result"]["local_done"], st2["result"]
             m = json.load(open(mf)); assert not m["registration_checked"]["new_alignment"], m["registration_checked"]
-            x2 = reg(); assert x2.get("advise") != "align", x2
+            x2 = reg(); assert x2["state"] == "todo" and x2.get("advise") == "local", x2  # (not done: the local registration)
             print("  the same as Align automatically's placement: align again not advised; step:", x2["detail"][:80])
+            # a 0.2.63 check of this placement advising a new alignment: read as the same (the local registration)
+            m = json.load(open(mf)); m["registration_checked"].update(new_alignment=True); m["registration_checked"].pop("same_as_automatic", None)
+            json.dump(m, open(mf, "w")); webapp._drop_view("s1")
+            x3 = reg(); assert x3.get("advise") == "local", x3
             # after the local registration (its cells' file has another key): the agent, not the local registration again
             m = json.load(open(mf)); m["registration_by"] = "auto + local correction"
             m["alignment_check"]["key"] = "3:1:2:" + m["he_path"]; json.dump(m, open(mf, "w"))
             st2 = check()
             assert not st2["result"].get("new_alignment") and st2["result"]["local_done"], st2["result"]
+            webapp._drop_view("s1")
+            x4 = reg(); assert x4["state"] == "todo" and not x4.get("advise") and "another round" in x4["detail"], x4
             m = json.load(open(mf)); m["registration_by"] = None; m.pop("alignment_check"); json.dump(m, open(mf, "w"))
     # a pending check is dropped by any new placement (e.g. an H&E aligned by the agent), and Steps shows none for an H&E
     importer.mark_check("s1")

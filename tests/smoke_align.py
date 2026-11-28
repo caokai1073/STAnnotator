@@ -70,7 +70,13 @@ try:
                                   "verdict": "fine", "median_um": 22.2, "new_alignment": True}
     dump_json(mm, mf, indent=1)
     step = next(x for x in c.get("/api/sample/u/steps").json()["steps"] if x["key"] == "registration")
+    # (this placement is Align automatically's own on this image: aligning again gives the same, so the local
+    # registration; a 0.2.63 check like this one advised Align again)
+    assert step["state"] == "todo" and step.get("advise") == "local", step
+    mm["registration_by"] = "file"; dump_json(mm, mf, indent=1)   # placed by a registration file: Align again
+    step = next(x for x in c.get("/api/sample/u/steps").json()["steps"] if x["key"] == "registration")
     assert step["state"] == "todo" and step.get("advise") == "align", step
+    mm["registration_by"] = "auto"
     mm["registration_checked"]["new_alignment"] = False
     dump_json(mm, mf, indent=1)
     step = next(x for x in c.get("/api/sample/u/steps").json()["steps"] if x["key"] == "registration")

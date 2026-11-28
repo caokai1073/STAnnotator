@@ -1871,6 +1871,7 @@ def search_alignment(sample_id: Optional[str] = None, um_per_px: Optional[float]
     png = align.show(align.Sample(sid), st["candidates"][0]["id"], refined=False) if st["candidates"] else None
     out = {k: v for k, v in st.items() if k != "candidates"} | {"candidates": [{k: c[k] for k in (
         "id", "orientation_name", "um_per_px", "score")} for c in st["candidates"]], "figure": png}
+    claudelink.note_activity("align", sid, "comparing the candidates found")  # (the end too: the page waits from here)
     return [_j(out)] + ([Image(path=png)] if png else [])
 
 
@@ -1897,7 +1898,9 @@ def refine_alignment(candidate: str, sample_id: Optional[str] = None) -> str:
     from . import align, claudelink
     sid = _sample_id(sample_id)
     claudelink.note_activity("align", sid, f"refining candidate {candidate} and checking the whole tissue")
-    return _j(align.refine(align.Sample(sid), candidate))
+    r = align.refine(align.Sample(sid), candidate)
+    claudelink.note_activity("align", sid, f"candidate {candidate} refined: judging it")  # (the end too: the page waits from here)
+    return _j(r)
 
 
 @mcp.tool()
@@ -2319,10 +2322,10 @@ def check_registration_map(focus: Optional[dict] = None) -> list:
     the staining), with the structures and regions in them; offsets by structure and by region; what the local
     correction would do. Shifts beyond the 25 um the 200 um windows look (up to 100 um) are found in 600 um windows
     (areas with "large_shift"; dashed in the figure; a crypt-sized shift there fits only where the match is
-    unique); then the 200 um windows still unread are searched again up to 80 um (a torn piece moved 30-80 um, too
-    small for the 600 um windows; "large_shift" areas with "middle_pass", kept only where they agree with their
-    neighbors and the window, measured again with its cells moved, reads them on their nuclei); the correction moves
-    those first, then measures again and corrects the rest. The correction is checked
+    unique); the correction moves those first, then measures again and corrects the rest; last, where the 200 um
+    windows still read nothing, 400 um windows searched up to 100 um (loose tissue or a torn piece where few cells
+    match a nucleus; "large_shift" areas with "middle_pass", taken where the peak stands out of the correlation and
+    agrees with the neighbors, and confirmed with the cells moved). The correction is checked
     before it is offered: the cells are moved by it and their windows measured again ("correction": windows_off_after,
     median_offset_after_um are measured, not predicted); a window whose offset stays is a false reading
     (villi or crypts matched one period off): left out of the areas and left alone ("false_readings"; dotted in the

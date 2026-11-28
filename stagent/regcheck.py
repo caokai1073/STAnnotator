@@ -344,6 +344,15 @@ def _window_of_cells(s, w):
             + ((s.cells.px.to_numpy() - x0) // tile).astype(int))
 
 
+def automatic_placement(meta, image):
+    """(the cells sit where Align automatically put them on this image, a local registration or piece moves made on
+    it since): placed by "auto" (registration_by) and its alignment check made on this image (the agent's
+    apply_alignment writes that check too; a local registration changes the cells' file, so not its key)."""
+    by, ac = meta.get("registration_by") or "", meta.get("alignment_check") or {}
+    same = by.startswith("auto") and bool(image) and str(ac.get("key") or "").endswith(f":{image}")
+    return same, same and any(t in by for t in ("local correction", "nuclei correction", "piece moves"))
+
+
 def summary(s, focus=None, version=None, progress=None):
     """What windows() found, for the agent and the review: the affine part, the areas off their nuclei (with the
     structures and regions in them), offsets by structure and by region, and what the correction would do."""
@@ -444,7 +453,9 @@ def summary(s, focus=None, version=None, progress=None):
               "max_offset_um": round(float(np.hypot(*aff.T).max()), 1)}
     after, ta = np.hypot(*fix["after_um"].T), fix["trusted_after"]
     trusted = ~noise
-    n_off = int(((tot >= OFF_UM) & trusted & ~false).sum()) + int(big.sum())
+    # (the windows off: the fine ones read, the large shifts and the middle pass's, which the fine windows cannot read)
+    n_mid = _mid_fine(mid_rows, w)
+    n_off = int(((tot >= OFF_UM) & trusted & ~false).sum()) + int(big.sum()) + n_mid
     loc = [x for x in areas if x["local_after_affine_um"] >= OFF_UM]
     read = float(trusted.mean())
     beyond = float((np.abs(a[:, 4:6]).max(1) >= w["search_um"]).mean())
@@ -457,10 +468,7 @@ def summary(s, focus=None, version=None, progress=None):
     # agent or a registration file.
     try:
         from .importer import _meta, image_of
-        m = _meta(s.sample_id)
-        ac, by, image = m.get("alignment_check") or {}, m.get("registration_by") or "", image_of(s.sample_id)
-        same_as_auto = by.startswith("auto") and str(ac.get("key") or "").endswith(f":{image}")
-        local_done = same_as_auto and ("local correction" in by or "nuclei correction" in by or "piece moves" in by)
+        same_as_auto, local_done = automatic_placement(_meta(s.sample_id), image_of(s.sample_id))
     except Exception:
         same_as_auto = local_done = False
     realign_same = realign and same_as_auto
@@ -504,7 +512,7 @@ def summary(s, focus=None, version=None, progress=None):
             "correction": {"moves_cells_um_median": fix["moved_um_median"], "moves_cells_um_max": fix["moved_um_max"],
                            "checked_windows": fix["checked_windows"],
                            # unread windows the middle pass moves onto their nuclei (confirmed by measuring again)
-                           "middle_pass_windows": len(mid_rows),
+                           "middle_pass_windows": n_mid,
                            "false_readings": {"windows": int(false.sum()),
                                               "centers_px": [[round(float(x)), round(float(y))] for x, y in a[false, 2:4]],
                                               "offsets_um": [[float(x), float(y)] for x, y in a[false, 4:6]]},
@@ -612,15 +620,14 @@ def _mid(sample_id, w2, q):
     fine grid next to the fine windows unread, each read by how far its peak stands out (_prominence); the field of
     the shifts taken (image pixels; anchors at zero: the fine windows read and the middle windows in place) and their
     rows [i, j, cx, cy, dx_um, dy_um, z], or (None, [])."""
-    a, mu, coef, *_, noise, D = _analyse(w2)
+    a, *_, noise, D = _analyse(w2)
     upp, tile, nx, (x0, y0) = w2["um_per_px"], w2["tile_px"], w2["nx"], w2["origin_px"]
     if not noise.any() or (~noise).sum() < 3:
         return None, []
-    # the part one registration fixes (the affine of the windows read), which the correction applies after this pass
-    # to every cell: a window's shift counts beyond it only (else a shift of the whole section is moved twice there)
-    aff_at = lambda cx, cy: np.r_[np.array([cx, cy]) * upp / 1000 - mu, 1.0] @ coef   # um
-    fw = ((q[:, 1] - y0) // tile).astype(int) * nx + ((q[:, 0] - x0) // tile).astype(int)
-    groups = pd.Series(np.arange(len(q))).groupby(fw).indices
+    # (the cells at q are where the affine + local correction puts them: what is read here is what that left)
+    ti, tj = ((q[:, 1] - y0) // tile).astype(int), ((q[:, 0] - x0) // tile).astype(int)
+    inside = np.where((ti >= 0) & (tj >= 0) & (tj < nx))[0]   # (a cell moved off the grid is in no window)
+    groups = {k: inside[v] for k, v in pd.Series(inside).groupby((ti * nx + tj)[inside]).indices.items()}
     sl = render.slide(w2["image"])
     S, W, k = MID_SEARCH_UM, int(MID_WINDOW_UM + 2 * MID_SEARCH_UM), MID_WINDOW_UM / WINDOW_UM / 2
     half = (MID_WINDOW_UM / 2 + S) / upp
@@ -630,13 +637,11 @@ def _mid(sample_id, w2, q):
                 if (g := (i + di) * nx + (j + dj)) in groups and 0 <= j + dj < nx]
         return np.concatenate(rows) if rows else np.zeros(0, int)
 
-    def read(i, j, pts):  # cx, cy, the shift beyond the affine part (um), z, z at zero, on the edge
+    def read(i, j, pts):  # cx, cy, the shift (um), z, z at zero, on the edge
         cx, cy = x0 + j * tile, y0 + i * tile
         if len(pts) < MID_MIN_CELLS or cx - half < 0 or cy - half < 0 or cx + half > sl.W0 or cy + half > sl.H0:
             return None
-        dx, dy, z, z0, edge = _prominence(xcorr(sl, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
-        ax, ay = aff_at(cx, cy)
-        return cx, cy, dx - ax, dy - ay, z, z0, edge
+        return (cx, cy) + _prominence(xcorr(sl, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
     corners = sorted({(int(i) + di, int(j) + dj) for i, j in a[noise, :2] for di in (0, 1) for dj in (0, 1)})
     got = {}
     for i, j in corners:
@@ -683,7 +688,16 @@ def _mid(sample_id, w2, q):
         return None, []
     keys = sorted(take)
     return field(keys), [[int(i), int(j), round(float(got[(i, j)][0]), 1), round(float(got[(i, j)][1]), 1),
-                          int(got[(i, j)][2]), int(got[(i, j)][3]), round(float(got[(i, j)][4]), 2)] for i, j in keys]
+                          round(float(got[(i, j)][2]), 1), round(float(got[(i, j)][3]), 1), round(float(got[(i, j)][4]), 2)]
+                         for i, j in keys]
+
+
+def _mid_fine(mid_rows, w):
+    """The fine windows unread that the middle pass's windows cover (each of its windows centred on a corner of the
+    fine grid covers the 4 fine windows around it): its count in the units of the fine windows."""
+    a, *_, noise, D = _analyse(w)
+    unread = {(int(i), int(j)) for i, j in a[noise, :2]}
+    return len({(i + di, j + dj) for i, j, *_ in mid_rows for di in (-1, 0) for dj in (-1, 0)} & unread)
 
 
 _checked = {}  # (placement key, pre) -> the correction, checked by measuring again

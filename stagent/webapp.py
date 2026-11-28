@@ -1602,7 +1602,13 @@ async def api_registration_check(req: Request):
                 mm["registration_checked"] = {"key": regcheck._key(sample, importer.image_of(sample)),
                                               "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "verdict": r["verdict"],
                                               "median_um": r.get("median_offset_um"),
-                                              "new_alignment": bool((r.get("new_alignment") or {}).get("advised"))}
+                                              "new_alignment": bool((r.get("new_alignment") or {}).get("advised")),
+                                              # far off over most of the tissue, but Align automatically's own
+                                              # placement (aligning again gives the same): the local registration
+                                              # (or, done already, the agent / a registration file)
+                                              "same_as_automatic": bool((r.get("new_alignment") or {}).get("same_as_automatic")),
+                                              "local_done": bool((r.get("new_alignment") or {}).get("local_done")),
+                                              "read_share": (r.get("new_alignment") or {}).get("read_share")}
                 dump_json(mm, mf, indent=1)
             except (OSError, ValueError):
                 pass
@@ -4102,7 +4108,20 @@ def steps_of(s, sample=None):
         rc = meta.get("registration_checked") or {}
         if img and rc.get("key") == regcheck._key(sid, img) and rc.get("time", "") > ac.get("time", "") \
                 and not (rl.get("key") == regcheck._key(sid, img) and rl.get("time", "").replace(" ", "T") > rc["time"]):  # Check since
-            if rc.get("new_alignment"):  # far off over most of the tissue: not done (the window's Align again closed)
+            same, done_local = regcheck.automatic_placement(meta, img)
+            read = f" (offsets read on {round(100 * rc['read_share'])}% of it)" if rc.get("read_share") is not None else ""
+            if (rc.get("same_as_automatic") or (rc.get("new_alignment") and same)) and (rc.get("local_done") or done_local):
+                # far off over much of the tissue after the local registration of Align automatically's placement
+                # (a 0.2.63 check advising Align again on it too): Check offers another round where it helps, the agent
+                reg = {"state": "todo", "detail": f"checked {rc['time'][:10]}: after the local registration much of the "
+                                                  f"tissue still sits far from its nuclei{read}; Check: another round, the "
+                                                  "agent or a registration file"}
+            elif rc.get("same_as_automatic") or (rc.get("new_alignment") and same):
+                # Align automatically's own placement (aligning again gives the same): the local registration first
+                reg = {"state": "todo", "advise": "local",
+                       "detail": f"checked {rc['time'][:10]}: much of the tissue sits far from its nuclei{read}, as in a "
+                                 "distorted or folded section; do the local registration (Check)"}
+            elif rc.get("new_alignment"):  # far off over most of the tissue: not done (the window's Align again closed)
                 reg = {"state": "todo", "advise": "align",
                        "detail": f"checked {rc['time'][:10]}: the cells sit far off their nuclei over most of the "
                                  "tissue; align the image again (Align)"}
@@ -4123,9 +4142,9 @@ def steps_of(s, sample=None):
             reg = ({"state": "optional", "detail": f"quick check: the cells sit on its nuclei ({q['n_windows']} windows, "
                                                    f"median {q['median_um']} µm); Check: the full check"}
                    if q["verdict"] == "fine" else
-                   {"state": "todo", "advise": "align" if q["verdict"] == "off" else None,
+                   {"state": "todo",  # (the full check decides: it advises aligning again when the cells are far off)
                     "detail": "quick check: the cells sit off this image's nuclei; Check (the full check), or choose "
-                              "the right image" if q["verdict"] == "off" else
+                              "the right image (Add, Discard)" if q["verdict"] == "off" else
                               "quick check: not clear; Check: the full check"})
         elif org["n_runs"]:
             reg = {"state": "done", "detail": f"reviewed {org['last_run']['time'][:10]}{fixed}"}

@@ -80,8 +80,29 @@ def _log_streams(to_file=False):
 RELEASES = "https://github.com/caokai1073/STAnnotator/releases/latest"
 
 
-def _message(text):
-    """A message box without the app's libraries (they may be what is missing): Windows' own, or AppleScript's."""
+def _message(text, wait=True):
+    """A message box without the app's libraries (they may be what is missing): Windows' own, or AppleScript's.
+    wait=False: shown by a process of its own, so this one ends at once (an update being installed: the open app would
+    keep the files the installer replaces in use)."""
+    if not wait:
+        try:
+            import subprocess
+            if os.name == "nt":
+                t = text.replace("'", "''")
+                subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                                  "Add-Type -AssemblyName System.Windows.Forms; "
+                                  f"[System.Windows.Forms.MessageBox]::Show('{t}', 'STAnnotator') | Out-Null"],
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
+                                 close_fds=True)
+                print(text, flush=True)
+                return
+            if sys.platform == "darwin":
+                t = text.replace("\\", "\\\\").replace('"', '\\"')
+                subprocess.Popen(["osascript", "-e", f'display dialog "{t}" buttons {{"OK"}} default button 1 with title "STAnnotator"'])
+                print(text, flush=True)
+                return
+        except Exception:
+            pass  # (then the box of this process)
     try:
         if os.name == "nt":
             import ctypes
@@ -110,8 +131,9 @@ def _update_installing():
     if os.name == "nt":  # the installer (STAnnotator-Setup.exe and the .tmp it runs) still there? Else it stopped early
         try:
             import subprocess
-            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace",
+                                 timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+            # (errors="replace": the app runs in UTF-8 mode, tasklist writes the console's code page, e.g. GBK)
             return "stannotator-setup" in out.lower()
         except Exception:
             return True
@@ -134,7 +156,7 @@ if __name__ == "__main__":
     frozen, gui = getattr(sys, "frozen", False), not args or args == ["app"]
     if frozen and gui and _update_installing():
         _message("An update of STAnnotator is being installed. The app opens by itself when the installation has "
-                 "finished (a minute or two).")
+                 "finished (a minute or two).", wait=False)
         sys.exit(0)
     if frozen and gui and not _installation_whole():
         _message("STAnnotator's installation is incomplete (an update may have stopped half way). Please download "

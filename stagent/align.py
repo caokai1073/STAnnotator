@@ -259,14 +259,47 @@ def _window_offsets(sl, kind, pxy, um_per_px, n_windows=30, window_um=300.0, max
     return out
 
 
+SIZE_SCAN = np.exp(np.linspace(-0.03, 0.03, 7))  # refine: sizes tried first around the candidate's, in 1% steps (0.5%
+SIZE_WINDOWS = 16                                 # off is under 40 um on a 15 mm section, in the first round's reach),
+                                                  # each read in this many windows
+
+
+def _best_size(sl, kind, xy, A, R):
+    """The candidate's affine scaled about the cells' centre to the size whose windows read clearest (the share of
+    windows with a peak inside the search R and correlation 0.2 or more, then the median correlation): the search
+    steps 2% in size, and 2% off on a 15 mm section is 150 um at its edges, beyond the first round's R (a tester's UC1:
+    0.7039 searched, 0.69 right; refined from it the median offset was 16 um, from 0.69 1 um). Ties keep the size
+    nearest the candidate's."""
+    c = xy.mean(0)
+    best = None
+    for f in sorted(SIZE_SCAN, key=lambda f: abs(np.log(f))):
+        Af = np.c_[A[:, :2] * f, (A[:, :2] @ c + A[:, 2]) - (A[:, :2] * f) @ c]
+        upp = float(1 / np.sqrt(abs(np.linalg.det(Af[:, :2]))))
+        win = np.asarray(_window_offsets(sl, kind, xy @ Af[:, :2].T + Af[:, 2], upp, n_windows=SIZE_WINDOWS,
+                                         window_um=max(300.0, 5 * R), max_shift_um=R))
+        if len(win) < 6:
+            continue
+        key = (round(float(((np.abs(win[:, 2:4]).max(1) < R - 2) & (win[:, 4] >= 0.2)).mean()), 2), round(float(np.median(win[:, 4])), 3))
+        if best is None or key > best[0]:
+            best = (key, Af, upp)
+    return best
+
+
 @_gated
 def refine(s, cid, rounds=(60.0, 25.0, 12.0)):
-    """Bring a candidate to micrometer precision (see the module doc); stores the refined affine on the candidate."""
+    """Bring a candidate to micrometer precision (see the module doc); stores the refined affine on the candidate.
+    First the size whose windows read clearest near the candidate's (_best_size), then the rounds."""
     st, c = _get(s, cid)
     sl = render.slide(st["image"])
     xy = s.cells[["x", "y"]].to_numpy()
     A = np.asarray(c["A"], float)
     log = []
+    b = _best_size(sl, st["kind"], xy, A, rounds[0])
+    scan = None
+    if b is not None:
+        A = b[1]
+        scan = {"um_per_px": round(b[2], 4), "from_um_per_px": round(float(1 / np.sqrt(abs(np.linalg.det(np.asarray(c["A"], float)[:, :2])))), 4),
+                "clear_share": b[0][0], "correlation": b[0][1]}
     for R in rounds:
         upp = float(1 / np.sqrt(abs(np.linalg.det(A[:, :2]))))
         pxy = xy @ A[:, :2].T + A[:, 2]
@@ -285,9 +318,10 @@ def refine(s, cid, rounds=(60.0, 25.0, 12.0)):
                     "fit_residual_um": round(resid, 1), "correlation": round(float(np.median([w[4] for w in win])), 3)})
     c["A_refined"] = A.tolist()
     c["refine_log"] = log
+    c["size_scan"] = scan
     dump_json(st, _file(s), indent=1)
     d = deviation(s, cid)
-    return {"id": c["id"], "rounds": log, "um_per_px": round(float(1 / np.sqrt(abs(np.linalg.det(A[:, :2])))), 4),
+    return {"id": c["id"], "size_scan": scan, "rounds": log, "um_per_px": round(float(1 / np.sqrt(abs(np.linalg.det(A[:, :2])))), 4),
             "deviation": {k: v for k, v in d.items() if k not in ("A", "offsets_um")}, "deviation_advice": advice_lines(d),
             "note": "a good alignment ends with median shifts of a few um and correlations clearly above 0.2; deviation: "
                     "the whole tissue checked (as the review window of apply_alignment shows it): 'far off' is not the "

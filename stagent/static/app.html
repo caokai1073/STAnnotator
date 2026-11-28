@@ -5696,6 +5696,16 @@ async function alignTick() {
   }
   const cur = act.kind === "align" && act.time >= AW.t0 - 5 && pending.includes(act.sample) ? act : null;
   if (cur) AW.last = Math.max(AW.last || 0, cur.time);
+  // Align again: the agent may keep the placement (no candidate better). Its alignment tools quiet for 3 min after it
+  // worked on it (they note their start and their end), with no alignment of it waiting for the user's review: it is
+  // done, the page is free again
+  const waiting = props.some((x) => x.tool === "apply_alignment" && ["open", "applying"].includes(x.status) && x.created >= AW.t0);
+  if (AW.again && AW.last && !waiting && Date.now() / 1000 - AW.last > 180) {
+    clearInterval(AW.timer); AW.ids = null; alignChanged();
+    toast("The agent kept the current placement (it applied no alignment); its reply in the agent says why", 10000);
+    loadStepsSoon();
+    return;
+  }
   if (Date.now() / 1000 - Math.max(AW.last || 0, AW.t0) > 600) {  // the agent has not worked on it for 10 min
     clearInterval(AW.timer); AW.ids = null; alignChanged();
     toast(`Stopped following the alignment: the agent has not worked on it for 10 minutes (${done} of ${n} done)`, 8000);
@@ -7600,6 +7610,11 @@ async function checkRegistrationShow(sample, note, more, opts) {
   }
   loadStepsSoon();
   if (j.error || !j.result) { toast(`${who} failed: ${j.error || "no result"}`, 10000); return; }
+  if (!st.sample || st.sample.sample_id !== sample) {  // another sample opened meanwhile: its window would act on that one
+    const other = (st.samples || []).find((x) => x.sample_id === sample);
+    toast(`The registration check of ${other ? sampleName(other) : sample} is done: open it, then Steps → Image → Check shows the result`, 12000);
+    return;
+  }
   const r = j.result, name = sampleName(st.sample), close = ["Close", true, async () => $("rgDlg").close()];
   const regDialog = (smp, title, fig, text, buttons) => window.regDialog(smp, title, fig, note ? `${note} ${text}` : text, [...more, ...buttons]);
   toast("", 1);
@@ -7612,7 +7627,7 @@ async function checkRegistrationShow(sample, note, more, opts) {
   if (r.same_as_automatic && r.local_done) {  // ... and the local registration was done: another round where it still
     // brings windows onto their nuclei (each round starts from where the last one left the cells), else the agent.
     // Worth a round: at least 2 windows back and 5% of those off (rounds that fix one window at a time would not end)
-    const back = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off + (r.mid_windows || 0) : 0;
+    const back = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off : 0;
     const more = back >= 2 && back >= 0.05 * r.windows_off;
     return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue, after the local registration: much of it still sits far from its nuclei (a distorted or folded section, or a wrong placement). This placement is the one Align automatically finds on this image (aligning again gives the same).` +
       (more ? ` Another round of the local registration starts from where the last one left the cells (windows off their nuclei: ${r.windows_off}, about ${r.after_windows_off} after).` : "") +
@@ -7634,8 +7649,9 @@ async function checkRegistrationShow(sample, note, more, opts) {
   // too little to correct: few windows off and none far (the alignment check's rule), or the correction would not bring
   // any window back onto its nuclei. Not the whole-tissue median: a shift in one place hardly moves it. (A server
   // without windows_off: the median, as before.)
-  // (windows brought back: the read ones off now and not after, and the unread ones the middle pass moves onto their nuclei)
-  const helps = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off + (r.mid_windows || 0) : null;
+  // (windows brought back: windows_off counts the large shifts' and the middle pass's too, which after_windows_off,
+  // measured on the windows read, leaves out)
+  const helps = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off : null;
   // (the alignment check's rule: 5% of the windows in areas of 2 or more neighboring windows off, or a large shift;
   // a server without share_in_areas: any window off, or one 10 µm off)
   const little = helps == null ? r.after_median_um != null && r.median_offset_um - r.after_median_um < 1
