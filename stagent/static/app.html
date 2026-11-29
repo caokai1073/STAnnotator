@@ -7162,7 +7162,7 @@ $("rmProject").onclick = async () => {  // every slice of the project, as Remove
 $("clearAll").onclick = async () => {
   const n = st.samples.length;
   if (!n) { toast("There are no samples"); return; }
-  if (!confirm(`Remove all ${n} sample(s)?\n\nEvery sample, all its annotations, regions, priors, niches and agent chats are deleted for good, so you can import from scratch. This cannot be undone. Marker lists are kept.`)) return;
+  if (!confirm(`Remove all ${n} sample(s)?\n\nEvery sample and project, all annotations, regions, priors, niches and agent chats are deleted for good, so you can import from scratch. This cannot be undone. Marker lists are kept.`)) return;
   try {
     const r = await post("/api/samples/clear", {});
     // the agent (Claude Code) goes too: on this computer the server closed it; working on a server, the app here does

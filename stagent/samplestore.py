@@ -74,7 +74,7 @@ def remove(sample, keep_project=False, why="removed"):
     member = None  # its place in its project, to put it back there
     if pid and not keep_project:
         try:
-            p = projects.load(pid)
+            p = projects.load(pid, raw=True)
             member = {"index": p["samples"].index(sample), "slice": p["slices"].get(sample)}
         except (OSError, ValueError, KeyError):
             pass
@@ -152,7 +152,7 @@ def restore(info):
             if (t / f"project_{pid}").exists():
                 shutil.move(str(t / f"project_{pid}"), str(projects.PROJECTS / pid))
         elif info.get("member") and (projects.PROJECTS / f"{pid}.json").exists():
-            p, m = projects.load(pid), info["member"]
+            p, m = projects.load(pid, raw=True), info["member"]
             if sample not in p["samples"]:
                 p["samples"].insert(min(int(m.get("index", len(p["samples"]))), len(p["samples"])), sample)
                 p["slices"].setdefault(sample, m.get("slice") or {})

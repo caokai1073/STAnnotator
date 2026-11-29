@@ -30,10 +30,16 @@ def list_projects():
     return out
 
 
-def load(pid):
+def load(pid, raw=False):
+    """The project. Its "samples" are the slices whose sample folder exists: a slice whose folder is gone (deleted by
+    hand, or left in the list by an earlier version's Delete all) is skipped by every reader. raw=True: the list as
+    stored, for the writers (a slice being replaced has no folder for a moment and keeps its place)."""
     if not _file(pid).exists():
         raise ValueError(f"no project {pid!r}")
-    return json.load(open(_file(pid)))
+    p = json.load(open(_file(pid), encoding="utf-8"))
+    if not raw:
+        p["samples"] = [s for s in p["samples"] if (config.SAMPLES / s / "meta.json").exists()]
+    return p
 
 
 def project_of(sample_id):
@@ -65,7 +71,7 @@ def set_groupings(pid, columns):
     """Replace the groupings of a project's slices: columns = {name: {sample_id: value}} (an empty value: the slice in
     no group of it). Kept in the project and in each slice's meta.json, as the import keeps its metadata. Names: not
     empty, at most 40 characters, distinct, none of the app's own groupings (cell type, slice, ...)."""
-    p = load(pid)
+    p = load(pid, raw=True)
     ids = [x for x in p["samples"] if (config.SAMPLES / x / "meta.json").exists()]
     clean, seen = {}, {k.lower() for k in (p.get("region_groups") or {})}  # (not a region grouping's name)
     # names the slices already have (e.g. imported metadata called "region"): kept as they are, the checks are for
@@ -133,7 +139,7 @@ def set_region_groups(sample_id, columns):
     pid = project_of(sample_id)
     taken = []
     if pid:
-        p = load(pid)
+        p = load(pid, raw=True)
         taken = {k for x in p["samples"] for k in ((p["slices"].get(x) or {}).get("metadata") or {})}
     clean = _grouping_names(columns, taken)
     out = {n: {str(r): " ".join(str(g or "").split())[:60] for r, g in v.items() if str(g or "").strip()} for n, v in clean.items()}
@@ -171,7 +177,7 @@ def drop_sample(sample_id, trash):
     if not pid or not _file(pid).exists():
         return None
     import shutil
-    p = load(pid)
+    p = load(pid, raw=True)
     p["samples"] = [s for s in p["samples"] if s != sample_id]
     p["slices"].pop(sample_id, None)
     if p["samples"]:
@@ -379,7 +385,7 @@ def rename_projects(names):
             raise ValueError(f"two projects would be called {name!r}")
         seen[name] = pid
     for pid, name in (names or {}).items():
-        p = load(pid)
+        p = load(pid, raw=True)
         if p["name"] != final[pid]:
             p["name"] = final[pid]
             dump_json(p, _file(pid), indent=1)
@@ -417,7 +423,7 @@ def rename(sample_id, name, project_name=None):
     if len(name) > 80:
         raise ValueError("the name is longer than 80 characters")
     pid = m.get("project")
-    p = load(pid) if pid and _file(pid).exists() else None
+    p = load(pid, raw=True) if pid and _file(pid).exists() else None
     if p:
         if not name:
             raise ValueError("a slice needs a name")

@@ -4478,7 +4478,9 @@ def _forget_all_data():
 
 def api_samples_clear(req):
     """Desktop app: delete every sample with all its annotations and chats for good, to import from scratch (and the
-    *_all_samples folders an earlier version of this button left in the trash); marker lists are kept."""
+    *_all_samples folders an earlier version of this button left in the trash), and the projects with their joint
+    results (a project kept would take the next import of the same folder into its old list of slices); marker lists
+    are kept."""
     if not desktop_mode():
         return _json({"error": "only in the desktop app"}, 403)
     if any(not j["done"] for j in JOBS.values()):
@@ -4486,7 +4488,8 @@ def api_samples_clear(req):
     samples = [d for d in sorted(config.SAMPLES.iterdir()) if d.is_dir()] if config.SAMPLES.exists() else []
     sess = [d for d in sorted(config.SESSIONS.iterdir()) if (d / "session.json").exists()] if config.SESSIONS.exists() else []
     old = sorted(config.TRASH.glob("*_all_samples")) if config.TRASH.exists() else []
-    if not samples and not sess and not old:
+    projs = sorted(projects.PROJECTS.iterdir()) if projects.PROJECTS.exists() else []
+    if not samples and not sess and not old and not projs:
         return _json({"deleted_samples": 0, "deleted_sessions": 0})
     closed = []
     if os.environ.get("STAGENT_REMOTE") != "1":  # the Claude Code this app opened (on this computer) ends with them
@@ -4498,6 +4501,8 @@ def api_samples_clear(req):
     for d in samples + old:
         render.forget(d)  # images open in the viewer (Windows cannot delete an open file)
         shutil.rmtree(d)
+    for d in projs:  # project files and their joint results (embedding, niches of all slices)
+        shutil.rmtree(d) if d.is_dir() else d.unlink()
     for cache in (_views, _tiles, _overlays, _colors, _cell_tables, _lr_cache, _gene_cache, _gene_tops, ANALYSES, FIGURES):
         cache.clear()
     review_app._sessions.clear()
