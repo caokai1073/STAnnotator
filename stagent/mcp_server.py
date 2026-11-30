@@ -1919,17 +1919,39 @@ def apply_alignment(candidate: str, sample_id: Optional[str] = None) -> str:
 
 
 # ---------------- differential expression and composition ----------------
+def _slice_ids(pid, names):
+    """Sample ids of some of project pid's slices, given by sample id, name or section (as the slice grouping shows)."""
+    from . import projects
+    from .importer import _meta
+    p = projects.load(pid)
+    known = {}
+    for x in p["samples"]:
+        m = _meta(x)
+        for k in (x, m.get("name"), m.get("project_section"), (p["slices"].get(x) or {}).get("section")):
+            if k not in (None, ""):
+                known[str(k)] = x
+    out, bad = [], []
+    for n in names:
+        (out.append(known[str(n)]) if str(n) in known else bad.append(str(n)))
+    if bad or not out:
+        raise ValueError(f"not slices of this project: {', '.join(bad) or '(none given)'}; its slices: "
+                         f"{', '.join(str(_meta(x).get('project_section') or _meta(x).get('name') or x) for x in p['samples'])}")
+    return list(dict.fromkeys(out))
+
+
 def _cells(scope, uses_selection=False):
+    """scope: "slice" (the active annotation), "project" (every slice of its project, pooled) or a list of some of
+    the project's slices (sample ids, names or sections), pooled the same way."""
     from . import analysis, claudelink, projects
     s = _s()
     sel = claudelink.viewer_selection() if uses_selection else None
-    if scope == "project":
+    if scope == "project" or isinstance(scope, (list, tuple)):
         pid = projects.project_of(s.sample_id)
         if not pid:
             raise ValueError("this sample is not part of a project: use scope='slice'")
-        return analysis.cells(pid=pid, selection=sel)
+        return analysis.cells(pid=pid, selection=sel, only=None if scope == "project" else _slice_ids(pid, scope))
     if scope != "slice":
-        raise ValueError("scope must be 'slice' or 'project'")
+        raise ValueError("scope must be 'slice', 'project' or a list of the project's slices")
     return analysis.cells(s, selection=(sel or {}).get(s.sample_id) if sel else None)
 
 
@@ -1941,8 +1963,13 @@ def _keep(c, scope, kind, request, r, table, tables=None):
     try:
         rid = uuid.uuid4().hex[:12]
         out = {**r, "id": rid}
-        sess = list(c.sessions) if scope == "project" else [_s()]
-        analysis.keep_result(sess, kind, {**request, "kind": request.get("kind", kind), "scope": scope,
+        some = isinstance(scope, (list, tuple))   # (some of the project's slices: kept as the page sends it)
+        sess = list(c.sessions) if scope == "project" or some else [_s()]
+        if some:
+            out["slices"] = [s.meta.get("project_section") or s.meta.get("name") or s.sample_id for s in c.sessions]
+            out["slice_ids"] = list(c.only or [])
+        analysis.keep_result(sess, kind, {**request, "kind": request.get("kind", kind), "scope": "project" if some else scope,
+                                          **({"slices": list(c.only or [])} if some else {}),
                                           "session": _s().id}, out, table, None, tables)
     except Exception as e:
         print(f"could not keep the {kind} result for the app: {e}", file=sys.stderr)
@@ -1953,11 +1980,12 @@ def _uses_selection(*names):
 
 
 @mcp.tool()
-def analysis_groupings(scope: str = "slice") -> str:
+def analysis_groupings(scope: Union[str, list] = "slice") -> str:
     """What the cells can be grouped by for de_genes, group_markers and composition, with the values of each (largest
     first): cell type, lineage, region, niche, leiden, selection (the cells the user selected in the viewer when
     they last ran an analysis there), slice, and the slices' metadata columns that differ between slices.
-    scope = "slice" (the active annotation) or "project" (the latest annotation of every slice of its project)."""
+    scope = "slice" (the active annotation), "project" (the latest annotation of every slice of its project) or a list
+    of some of the project's slices (names, sections or sample ids: the user's Selected slices), pooled the same way."""
     c = _cells(scope, uses_selection=True)
     opts = c.options()
     return _j({"scope": scope, "n_cells": len(c.labels), "groupings": {k: v[:40] for k, v in opts.items()},
@@ -1966,7 +1994,7 @@ def analysis_groupings(scope: str = "slice") -> str:
 
 @mcp.tool()
 def de_genes(by: str, group: Union[str, list], reference: Union[str, list] = "rest", within: Optional[dict] = None,
-             scope: str = "slice", top: int = 20) -> str:
+             scope: Union[str, list] = "slice", top: int = 20) -> str:
     """Differentially expressed genes of a group of cells: group = a value (or list) of grouping by, reference =
     "rest" (every other cell with a value of by) or another value (or list); within = {grouping: value(s)} limits
     both sides (e.g. by="region", group="mucosa", within={"cell type": "Fibroblasts"}). Wilcoxon test on
@@ -1984,7 +2012,7 @@ def de_genes(by: str, group: Union[str, list], reference: Union[str, list] = "re
 
 @mcp.tool()
 def deseq2(by: str, group: Union[str, list], reference: Union[str, list] = "rest", within: Optional[dict] = None,
-           replicate: Optional[str] = None, top: int = 20) -> str:
+           replicate: Optional[str] = None, top: int = 20, slices: Optional[list] = None) -> str:
     """DESeq2 (PyDESeq2) on pseudobulk counts, for a project's slices (scope "project"): the raw counts of group (a
     value or list of grouping by) and of reference ("rest" or a value / list), within = {grouping: value(s)} (e.g.
     one cell type), summed per replicate. replicate: "slice" or a metadata column with one value per slice; default:
@@ -1993,12 +2021,13 @@ def deseq2(by: str, group: Union[str, list], reference: Union[str, list] = "rest
     e.g. two regions in the same slices), else ~ side (e.g. conditions made of different slices). Returns the
     design, the pseudobulk samples, and the top up and down genes by adjusted p (log2 fold change, its standard
     error, mean normalized counts). Use it for differences between conditions or regions across replicates; one
-    slice has no replicates: use de_genes there."""
+    slice has no replicates: use de_genes there. slices: some of the project's slices only (names, sections or sample
+    ids: the user's Selected slices), else all."""
     from . import analysis
-    c = _cells("project", _uses_selection(by, within))
+    c = _cells(slices or "project", _uses_selection(by, within))
     r = analysis.deseq2(c, by, group, reference, within, replicate, max(1, min(int(top), 100)), full=True)
     t = r.pop("table")
-    _keep(c, "project", "deseq2", {"by": by, "group": group, "reference": reference, "within": within or {},
+    _keep(c, slices or "project", "deseq2", {"by": by, "group": group, "reference": reference, "within": within or {},
                                    "replicate": r.get("replicate")}, r, t)
     return _j(r)
 
@@ -2006,7 +2035,7 @@ def deseq2(by: str, group: Union[str, list], reference: Union[str, list] = "rest
 @mcp.tool()
 def trajectory(method: str = "spatial", within: Optional[dict] = None, start: Optional[dict] = None,
                end: Optional[dict] = None, root: Optional[dict] = None, alpha: float = 0.3, by: str = "cell type",
-               scope: str = "slice") -> str:
+               scope: Union[str, list] = "slice") -> str:
     """Order cells along a trajectory and find the genes that change along it.
     method "spatial": each cell's place on an axis in the tissue between start and end = {"by": grouping, "values":
     [...]} (e.g. start cell type Stem cells, end Colonocytes for the crypt axis; regions; niches): t = d_start /
@@ -2037,7 +2066,7 @@ def trajectory(method: str = "spatial", within: Optional[dict] = None, start: Op
 
 
 @mcp.tool()
-def group_markers(by: str, top: int = 8, within: Optional[dict] = None, scope: str = "slice") -> str:
+def group_markers(by: str, top: int = 8, within: Optional[dict] = None, scope: Union[str, list] = "slice") -> str:
     """The top genes (by AUC) of every group of grouping by against the other cells, e.g. by="niche" for what sets
     each niche apart, by="leiden" for the clusters; groups under 30 cells are skipped."""
     from . import analysis
@@ -2051,7 +2080,7 @@ def group_markers(by: str, top: int = 8, within: Optional[dict] = None, scope: s
 
 @mcp.tool()
 def spatially_variable_genes(within: Optional[dict] = None, beyond_types: bool = True, top: int = 30,
-                             scope: str = "slice") -> str:
+                             scope: Union[str, list] = "slice") -> str:
     """Genes whose expression forms spatial patterns (Moran's I over each cell's 10 nearest cells, per slice; ranked
     by I: 0 = none, near 1 = smooth patches). beyond_types (default on): each gene's mean per cell type is taken out
     first, so the patterns are those the cell type composition does not explain (gradients or patches within the
@@ -2066,7 +2095,7 @@ def spatially_variable_genes(within: Optional[dict] = None, beyond_types: bool =
 
 @mcp.tool()
 def program_scores(program: Optional[str] = None, genes: Optional[list[str]] = None, by: str = "cell type",
-                   within: Optional[dict] = None, scope: str = "slice") -> str:
+                   within: Optional[dict] = None, scope: Union[str, list] = "slice") -> str:
     """Score a gene program in every cell (the program's genes against expression-matched control genes, as scanpy's
     score_genes; above 0 = higher than background) and give its mean per value of `by` (cell type, niche, region,
     ...). program: a built-in one (Proliferation, Interferon type I response, Interferon gamma response, Hypoxia,
@@ -2083,7 +2112,7 @@ def program_scores(program: Optional[str] = None, genes: Optional[list[str]] = N
 
 
 @mcp.tool()
-def composition(rows: str, cols: str, within: Optional[dict] = None, scope: str = "slice",
+def composition(rows: str, cols: str, within: Optional[dict] = None, scope: Union[str, list] = "slice",
                 replicate: Optional[str] = None) -> str:
     """How the cells of one grouping split over another: per value of rows its cell count, the share of each value of
     cols and the log2 enrichment over independence, e.g. rows="niche", cols="cell type"; rows="region",
@@ -2104,7 +2133,7 @@ def composition(rows: str, cols: str, within: Optional[dict] = None, scope: str 
 
 
 @mcp.tool()
-def cell_communication(by: str = "cell type", within: Optional[dict] = None, scope: str = "slice",
+def cell_communication(by: str = "cell type", within: Optional[dict] = None, scope: Union[str, list] = "slice",
                        resource: str = "all", contact_um: float = 15, secreted_um: float = 50, min_pct: float = 0.1,
                        nonprotein: bool = False, top: int = 30) -> str:
     """Cell-cell communication between the groups of grouping by (cells inside within): ligand-receptor pairs whose
@@ -2123,7 +2152,7 @@ def cell_communication(by: str = "cell type", within: Optional[dict] = None, sco
 
 
 @mcp.tool()
-def colocalization(by: str = "cell type", within: Optional[dict] = None, scope: str = "slice", radius_um: float = 30,
+def colocalization(by: str = "cell type", within: Optional[dict] = None, scope: Union[str, list] = "slice", radius_um: float = 30,
                    n_perm: int = 200) -> str:
     """Spatial co-localization (neighborhood enrichment, the Niche tab's Co-localization): which groups of grouping
     by sit next to each other (cell centers within radius_um) more or less often than with the labels shuffled among
@@ -2139,7 +2168,7 @@ def colocalization(by: str = "cell type", within: Optional[dict] = None, scope: 
 
 
 @mcp.tool()
-def compare_communication(split: str, by: str = "cell type", within: Optional[dict] = None, scope: str = "project",
+def compare_communication(split: str, by: str = "cell type", within: Optional[dict] = None, scope: Union[str, list] = "project",
                           resource: str = "all", top: int = 30) -> str:
     """The communication analysis in every group of split (e.g. a metadata column such as condition, slice, region,
     niche): the interactions significant in at least one group with their score in each, largest differences first."""

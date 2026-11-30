@@ -647,6 +647,11 @@ def _write_guide(s, st, v, cells, results, colors, M, md, skip):
                 " (recorded by an earlier build: the page sent only the slices opened), but the cells of " +
                 ", ".join(sorted(used - named)) + " were used too (their latest annotations at the time; `cells_per_slice` "
                 "in the result). Use every slice of the project.")
+        if req.get("scope") == "project" and req.get("slices"):  # Selected slices: some of the project's, pooled
+            add("**Note**: run on some of the project's slices only (Selected slices): " +
+                ", ".join(str(x) for x in ((r["result"] or {}).get("slices") or req["slices"])) +
+                f" (sample ids {', '.join(map(str, req['slices']))}). Pool those slices' cells only, as all slices are "
+                "pooled otherwise (their annotations: `sessions`).")
         rv = req.get("version")
         if rv not in (None, "", v) and req.get("scope") != "project":  # (a project's: the version of the slice opened then)
             add(f"**Note**: run on version {rv} of this annotation, not version {v} (this guide's): its cells' labels "

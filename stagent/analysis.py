@@ -56,6 +56,7 @@ class Cells:
 
     def __init__(self, sessions, labels, slices, pid=None, missing=None):
         self.sessions, self.labels, self.slices, self.pid = sessions, labels, slices, pid
+        self.only = None  # (some of the project's slices: their sample ids; set by cells())
         self.missing = missing or {}
         self.genes = sessions[0].panel
         self._X = self._E = None
@@ -136,10 +137,11 @@ def _labels(s, version=None, selection=None):
     return out
 
 
-def cells(session=None, version=None, pid=None, selection=None, get_session=None, sessions=None):
+def cells(session=None, version=None, pid=None, selection=None, get_session=None, sessions=None, only=None):
     """The cell table: one annotation (session, version) or every slice of project pid, all annotated (the annotations
     in sessions, {sample_id: session id}, else the latest ones). selection: rows (one annotation) or {sample_id: rows}
-    (project)."""
+    (project). only: some of the project's slices (sample ids), pooled the same way (Selected slices); the table's
+    .only says which (None: all)."""
     from .session import Session
     from . import joint
     get = get_session or Session
@@ -149,16 +151,21 @@ def cells(session=None, version=None, pid=None, selection=None, get_session=None
     else:
         p = projects.load(pid)
         latest = joint.latest_sessions(pid, sessions)
-        ids = [x for x in p["samples"] if x in latest]
+        wanted = [x for x in p["samples"] if only is None or x in set(only)]
+        if only is not None and not wanted:
+            raise ValueError("none of the selected slices is in this project: choose the slices again")
+        ids = [x for x in wanted if x in latest]
         if not ids:
-            raise ValueError("no slice of this project has an annotation yet")
-        if len(ids) < len(p["samples"]):  # all slices means all: a slice left out silently would change the result
+            raise ValueError("no slice of this project has an annotation yet" if only is None else
+                             "none of the selected slices has an annotation yet")
+        if len(ids) < len(wanted):  # the slices asked for are all used: one left out silently would change the result
             from . import config
             import json
             names = [(json.load(open(config.SAMPLES / x / "meta.json", encoding="utf-8")).get("name") or x)
-                     for x in p["samples"] if x not in latest]
-            raise ValueError(f"all slices together need every slice annotated; not yet: {', '.join(names)}. Annotate "
-                             f"{'them' if len(names) > 1 else 'it'} first, or analyze this slice only")
+                     for x in wanted if x not in latest]
+            raise ValueError(f"{'all slices' if only is None else 'the selected slices'} together need every one of "
+                             f"them annotated; not yet: {', '.join(names)}. Annotate {'them' if len(names) > 1 else 'it'} "
+                             f"first, {'or analyze this slice only' if only is None else 'or leave it out'}")
         S = [get(latest[x]) for x in ids]
         versions = [None] * len(S)
         sel = [(selection or {}).get(x) for x in ids] if selection else [None] * len(S)
@@ -199,7 +206,9 @@ def cells(session=None, version=None, pid=None, selection=None, get_session=None
     labels = pd.concat(parts, ignore_index=True)
     labels = labels[[c for c in labels.columns if labels[c].notna().any()]]
     slices = np.concatenate([np.full(len(s.cells), s.sample_id, dtype=object) for s in S])
-    return Cells(S, labels, slices, pid, missing)
+    out = Cells(S, labels, slices, pid, missing)
+    out.only = [s.sample_id for s in S] if pid is not None and only is not None else None
+    return out
 
 
 def _column(c, by):

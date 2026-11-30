@@ -172,6 +172,11 @@ header #pstage, header #estage, header #nstage, header #sstage { white-space: no
 header .progress:not(.show) { display: none; }
 .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fld > span:first-child { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+/* Selected slices (Compare, Signal, Trajectory): the project's slices to pool, ticked, on a few wrapped rows */
+.slbox { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.slchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; max-width: 100%; }
+.slchip input[type=checkbox] { width: 15px; height: 15px; margin: 0; flex: none; }
+.slchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .unit { text-transform: none; letter-spacing: 0; }  /* "µm" in an upper-case label (it would read "ΜM") */
 .fld select, .fld input { width: 100%; min-width: 0; height: 32px; }
 .fld .inrow { display: flex; gap: 6px; } .fld .inrow > select { flex: 1; } .fld .inrow > button { flex: none; height: 32px; }
@@ -797,8 +802,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="aprogress"><div class="pbar"><i id="afill"></i></div><span id="astage"></span></div></div></div>
     <div class="fld" id="aScopeWrap" hidden><span>Cells</span><select id="aScope" class="segsel" title="The cells compared">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="aScope"></div></div>
+    <div class="fld slpick" id="aSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Analysis</span><select id="aKind" class="segsel" title="What to compare">
       <option value="de" data-short="DE genes">Genes that differ between one group and the rest or another group</option>
       <option value="markers" data-short="Top genes">The top genes of every group</option>
@@ -834,8 +841,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="sprogress"><div class="pbar"><i id="sfill"></i></div><span id="sstage"></span></div></div></div>
     <div class="fld" id="sScopeWrap" hidden><span>Cells</span><select id="sScope" class="segsel" title="The cells analyzed">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="sScope"></div></div>
+    <div class="fld slpick" id="sSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Analysis</span><select id="sKind" class="segsel" title="What to find">
       <option value="run" data-short="Interactions">Ligand-receptor interactions between groups of neighboring cells</option>
       <option value="compare" data-short="Compare groups">The same in each group of a grouping (condition, slice, region, niche), side by side</option></select>
@@ -869,8 +878,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="tprogress"><div class="pbar"><i id="tfill"></i></div><span id="tstage"></span></div></div></div>
     <div class="fld" id="tScopeWrap" hidden><span>Cells</span><select id="tScope" class="segsel" title="The cells ordered">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="tScope"></div></div>
+    <div class="fld slpick" id="tSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Method</span><select id="tMethod" class="segsel" title="How the cells are ordered">
       <option value="spatial" data-short="Spatial axis">Spatial axis: each cell's place between two groups of cells in the tissue</option>
       <option value="expression" data-short="Pseudotime">Pseudotime: diffusion pseudotime on expression, from a root group</option>
@@ -8728,7 +8739,51 @@ const AN_N = { de: [5, 60], deseq2: [5, 60], deall: [1, 30], markers: [1, 15], r
 const AN_LABEL = { "cell type": "cell type", leiden: "Leiden cluster", selection: "UMAP selection" };
 const anLabel = (g) => AN_LABEL[g] || g;
 const AN_LEGEND = { "cell type": "type", lineage: "lineage", niche: "niche", leiden: "leiden", region: "region" };
-function anScope() { return $("aScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+// Selected slices (Compare, Signal, Trajectory: Cells): some of the project's slices, pooled as All slices are. One
+// choice for the three panes, kept per project in this browser; all slices until the user unticks some
+const SLICE_PICKS = { aScope: ["aSlices", () => loadAnOptions(true)], sScope: ["sSlices", () => loadSigOptions(true)],
+                      tScope: ["tSlices", () => loadTrajOptions(true)] };
+function pickedSlices() {
+  const pr = st.sample && projectOf(st.sample.sample_id);  // (the project: {project_id, samples, slices})
+  if (!pr) return [];
+  const pid = pr.project_id, all = pr.samples.slice();
+  let v = null;
+  try { v = JSON.parse(load(`pickSlices:${pid}`) || "null"); } catch (e) { v = null; }
+  const got = Array.isArray(v) ? all.filter((x) => v.includes(x)) : [];
+  return got.length ? got : all.slice();
+}
+const slicesOf = (sel) => ($(sel).value === "slices" && st.sample && projectOf(st.sample.sample_id) ? pickedSlices() : null);
+function fillSlicePicks() {
+  const pr = st.sample && projectOf(st.sample.sample_id), pid = pr && pr.project_id, all = pr ? pr.samples.slice() : [], chosen = new Set(pickedSlices());
+  for (const [sel, [boxId, reload]] of Object.entries(SLICE_PICKS)) {
+    const wrap = $(boxId), box = wrap.querySelector(".slbox");
+    wrap.hidden = !pid || $(sel).value !== "slices";
+    if (wrap.hidden) continue;
+    box.textContent = "";
+    all.forEach((sid) => {
+      const x = (st.samples || []).find((y) => y.sample_id === sid), name = x ? sampleName(x) : sid;
+      const cb = Object.assign(document.createElement("input"), { type: "checkbox", value: sid, checked: chosen.has(sid) });
+      cb.onchange = () => {
+        const now = [...box.querySelectorAll("input")].filter((c) => c.checked).map((c) => c.value);
+        if (!now.length) { cb.checked = true; toast("Keep at least one slice", 3000); return; }
+        store(`pickSlices:${pid}`, JSON.stringify(now));
+        fillSlicePicks(); reload();
+      };
+      const lab = Object.assign(document.createElement("label"), { className: "slchip", title: name });
+      lab.append(cb, Object.assign(document.createElement("span"), { textContent: name }));
+      box.append(lab);
+    });
+  }
+}
+function poolText(o) {  // "this slice", "all slices pooled" or "2 selected slices pooled (A, B)": o a request (slices:
+  // sample ids) or a result (slices: names)
+  if (!o || o.scope !== "project") return "this slice";
+  const xs = o.slices;
+  if (!xs || !xs.length) return "all slices pooled";
+  const nm = xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
+  return `${xs.length} selected slice${xs.length > 1 ? "s" : ""} pooled (${nm.join(", ")})`;
+}
+function anScope() { return ["project", "slices"].includes($("aScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 function anSelection(scope = anScope()) {  // the cells selected in the UMAP window, {sample_id: rows}
   const rows = (sel) => { const r = []; for (let i = 0; i < sel.length; i++) if (sel[i]) r.push(i); return r; };
   if (scope === "project" && EM.selAll && EM.offsets) {
@@ -8748,7 +8803,7 @@ function anRefresh() {  // the Compare and Signaling tabs follow the open annota
   const np = document.querySelector('header .pane[data-pane="niches"]');  // Niche -> Co-localization's groupings
   if (np && np.classList.contains("on")) setTimeout(() => loadCoOptions(), 0);
 }
-const anBody = () => ({ session: st.sid, version: st.version, scope: anScope(), selection: anSelection(), sessions: projectSessions() });
+const anBody = () => ({ session: st.sid, version: st.version, scope: anScope(), selection: anSelection(), sessions: projectSessions(), slices: slicesOf("aScope") });
 function fillSelect(id, items, keep, first) {  // items: [value, label]; keeps the chosen value when it is still there
   const sel = $(id), cur = keep !== undefined ? keep : sel.value; sel.textContent = "";
   (first ? [first, ...items] : items).forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.append(o); });
@@ -8756,10 +8811,10 @@ function fillSelect(id, items, keep, first) {  // items: [value, label]; keeps t
 }
 async function loadAnOptions(force) {  // the groupings of the open annotation (or of the project's slices)
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("aScopeWrap").hidden = !p;
+  $("aScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid) { $("aninfo").textContent = "Open or make an annotation first"; $("aRun").disabled = true; AN.key = ""; return; }
   const sel = anSelection();
-  const key = [st.sid, st.version, anScope(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
+  const key = [st.sid, st.version, anScope(), (slicesOf("aScope") || []).join(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
   if (!force && key === AN.key) return;
   AN.key = key; $("aRun").disabled = true; $("aninfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", anBody()); if (key !== AN.key) return; AN.opts = o; }
@@ -8773,7 +8828,7 @@ async function loadAnOptions(force) {  // the groupings of the open annotation (
   fillSelect("aWBy", items(many), undefined, ["", "all cells"]);
   anGroups(); anWithin(); anReplicates();
   const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => `no ${anLabel(k)} in ${s.length} slice(s)`);
-  $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, anScope() === "project" ? "all slices pooled" : "this slice",
+  $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, poolText(anScope() === "project" ? { scope: "project", slices: slicesOf("aScope") } : null),
     sel ? "UMAP selection available" : null, ...miss].filter(Boolean).join(" · ");
   $("aRun").disabled = !many.length;
 }
@@ -8800,7 +8855,7 @@ function anWithin() {
 function syncAnKind() {
   const k = $("aKind").value;
   document.querySelectorAll("[data-pane=compare] .an-de").forEach((e) => (e.hidden = k !== "de" && k !== "deseq2" && !(k === "markers" && e.classList.contains("an-mk"))));
-  document.querySelectorAll("[data-pane=compare] .an-ds").forEach((e) => (e.hidden = k !== "deseq2" && !(k === "composition" && $("aScope").value === "project")));
+  document.querySelectorAll("[data-pane=compare] .an-ds").forEach((e) => (e.hidden = k !== "deseq2" && !(k === "composition" && anScope() === "project")));
   if (AN.opts) anGroups();
   document.querySelectorAll("[data-pane=compare] .an-cp").forEach((e) => (e.hidden = k !== "composition"));
   document.querySelectorAll("[data-pane=compare] .an-sv").forEach((e) => (e.hidden = k !== "spatial"));
@@ -8820,7 +8875,7 @@ function syncAnKind() {
   }[k];
 }
 $("aKind").onchange = () => { syncAnKind(); syncLast(); };
-$("aScope").onchange = () => { loadAnOptions(true); syncAnKind(); };
+$("aScope").onchange = () => { fillSlicePicks(); loadAnOptions(true); syncAnKind(); };
 $("aBy").onchange = anGroups;
 $("aGroup").onchange = () => { const r = $("aRef").value; anGroups(); if ([...$("aRef").options].some((o) => o.value === r)) $("aRef").value = r; };
 $("aWBy").onchange = anWithin;
@@ -8938,7 +8993,7 @@ async function showAnalysis() {
     return;
   }
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
-  const where = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`].filter(Boolean).join(" · ");
+  const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
   $("anBody").textContent = ""; $("anLegend").textContent = ""; $("anNote").textContent = r.note || "";
   $("anAsk").hidden = !(st.desktop || st.chatAvailable);
   if (q.kind === "spatial") {
@@ -9178,7 +9233,7 @@ async function showAnalysis() {
 function showColoc(r) {  // the groups x groups matrix (z, or observed / expected) and the strongest pairs
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
   $("anTitle").textContent = `Co-localization of ${anLabel(r.by)} within ${r.radius_um} µm`;
-  $("anSub").textContent = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`,
+  $("anSub").textContent = [poolText(r), within && `only ${within}`,
     `${Object.values(r.n_cells).reduce((a, b) => a + b, 0).toLocaleString()} cells`, `${r.n_pairs.toLocaleString()} neighbor pairs`,
     `${r.n_perm} shuffles`].filter(Boolean).join(" · ");
   const view = AN.view || "z";
@@ -9232,13 +9287,13 @@ $("anAsk").onclick = async () => {
 syncAnKind();
 // ---------------- Trajectory: spatial axes and pseudotime (trajectory.py) ----------------
 const TR = { key: "", opts: null };
-function trScope() { return $("tScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
-const trBody = () => ({ session: st.sid, version: st.version, scope: trScope(), selection: anSelection(trScope()), sessions: projectSessions() });
+function trScope() { return ["project", "slices"].includes($("tScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+const trBody = () => ({ session: st.sid, version: st.version, scope: trScope(), selection: anSelection(trScope()), sessions: projectSessions(), slices: slicesOf("tScope") });
 async function loadTrajOptions(force) {
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("tScopeWrap").hidden = !p;
+  $("tScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid || st.placeholder) { $("tinfo").textContent = "Open or make an annotation first"; $("tRun").disabled = true; TR.key = ""; return; }
-  const key = [st.sid, st.version, trScope(), groupingsSig()].join("|");
+  const key = [st.sid, st.version, trScope(), (slicesOf("tScope") || []).join(), groupingsSig()].join("|");
   if (!force && key === TR.key) return;
   TR.key = key; $("tRun").disabled = true; $("tinfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", trBody()); if (key !== TR.key) return; TR.opts = o; }
@@ -9251,7 +9306,7 @@ async function loadTrajOptions(force) {
   pick("tRootBy", ["cell type"], items); pick("tBy", ["cell type"], items.filter(([k]) => g[k].length > 1));
   fillSelect("tWBy", items.filter(([k]) => g[k].length > 1), undefined, ["", "all cells"]);
   trValues();
-  $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, trScope() === "project" ? "all slices pooled" : "this slice",
+  $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, poolText(trScope() === "project" ? { scope: "project", slices: slicesOf("tScope") } : null),
     trLastText()].filter(Boolean).join(" · ");
   $("tRun").disabled = !!TR.running;  // one trajectory at a time, whatever its method
 }
@@ -9273,9 +9328,9 @@ function syncTrMethod() {
 }
 $("tMethod").onchange = () => {
   syncTrMethod(); syncLast();
-  if (TR.opts) $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, trScope() === "project" ? "all slices pooled" : "this slice", trLastText()].filter(Boolean).join(" · ");
+  if (TR.opts) $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, poolText(trScope() === "project" ? { scope: "project", slices: slicesOf("tScope") } : null), trLastText()].filter(Boolean).join(" · ");
 }; syncTrMethod();
-$("tScope").onchange = () => loadTrajOptions(true);
+$("tScope").onchange = () => { fillSlicePicks(); loadTrajOptions(true); };
 ["tFromBy", "tToBy", "tRootBy", "tWBy"].forEach((id) => ($(id).onchange = trValues));
 $("tAlpha").oninput = () => ($("tAlphaVal").textContent = (+$("tAlpha").value).toFixed(2));
 document.querySelector('#tabs .tab[data-tab="traj"]').addEventListener("click", () => loadTrajOptions());
@@ -9366,7 +9421,7 @@ async function showTrajectory(r, q) {
   $("anTitle").hidden = false; $("anTitle").textContent = r.label;
   const how = r.method === "spatial" ? (r.axis.end ? "position between the two groups (0 to 1)" : "distance in the tissue")
     : `diffusion pseudotime${r.method === "mixed" ? `, weight of space ${r.alpha}` : ""}` + (r.n_graph_cells < r.n_on_trajectory ? ` (graph of ${r.n_graph_cells.toLocaleString()} sampled cells)` : "");
-  $("anSub").textContent = [q.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`,
+  $("anSub").textContent = [poolText(q), within && `only ${within}`,
     `${r.n_on_trajectory.toLocaleString()} cells ordered`, how].filter(Boolean).join(" · ");
   $("anNote").textContent = r.note || ""; $("anLegend").textContent = ""; $("anBody").textContent = "";
   const view = AN.view || "heat";
@@ -9404,15 +9459,15 @@ async function showTrajectory(r, q) {
 const SG = { key: "", opts: null };
 const lrTitle = (m) => { const [l, r, side] = m.slice(3).split("~");
   return `${l.replace(/_/g, "+")} → ${r.replace(/_/g, "+")}` + (side === "both" ? "" : `: ${side === "sender" ? "sending" : "receiving"} cells`); };
-function sgScope() { return $("sScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+function sgScope() { return ["project", "slices"].includes($("sScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 const sgSelection = () => anSelection(sgScope());
-const sgBody = () => ({ session: st.sid, version: st.version, scope: sgScope(), selection: sgSelection(), sessions: projectSessions() });
+const sgBody = () => ({ session: st.sid, version: st.version, scope: sgScope(), selection: sgSelection(), sessions: projectSessions(), slices: slicesOf("sScope") });
 async function loadSigOptions(force) {
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("sScopeWrap").hidden = !p;
+  $("sScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid) { $("sinfo").textContent = "Open or make an annotation first"; $("sRun").disabled = true; SG.key = ""; return; }
   const sel = sgSelection();
-  const key = [st.sid, st.version, sgScope(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
+  const key = [st.sid, st.version, sgScope(), (slicesOf("sScope") || []).join(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
   if (!force && key === SG.key) return;
   SG.key = key; $("sRun").disabled = true; $("sinfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", sgBody()); if (key !== SG.key) return; SG.opts = o; }
@@ -9423,7 +9478,7 @@ async function loadSigOptions(force) {
   const splits = many.filter((k) => k !== "cell type" && k !== "lineage");
   fillSelect("sSplit", items(splits), [$("sSplit").value, ...Object.keys(g).filter((k) => !BUILTIN_GROUPINGS.includes(k)), "slice", "region", "niche"].find((x) => splits.includes(x)));
   fillSelect("sWBy", items(many), undefined, ["", "all cells"]); sgWithin();
-  $("sinfo").textContent = [`${SG.opts.n_cells.toLocaleString()} cells`, sgScope() === "project" ? "all slices pooled" : "this slice"].join(" · ");
+  $("sinfo").textContent = [`${SG.opts.n_cells.toLocaleString()} cells`, poolText(sgScope() === "project" ? { scope: "project", slices: slicesOf("sScope") } : null)].join(" · ");
   $("sRun").disabled = !many.length;
 }
 const BUILTIN_GROUPINGS = ["cell type", "lineage", "region", "niche", "leiden", "selection", "slice"];
@@ -9437,7 +9492,7 @@ function syncSgKind() {
   setLabel($("sRun"), cmp ? "Compare" : "Find interactions");
 }
 $("sKind").onchange = () => { syncSgKind(); syncLast(); };
-$("sScope").onchange = () => loadSigOptions(true);
+$("sScope").onchange = () => { fillSlicePicks(); loadSigOptions(true); };
 $("sWBy").onchange = sgWithin;
 document.querySelector('#tabs .tab[data-tab="signal"]').addEventListener("click", () => loadSigOptions());
 $("sRun").onclick = async () => {
@@ -9473,7 +9528,7 @@ function colorBySignal(lig, rec, side) {
 }
 function showSignal(r, q) {  // the dialog's views of a communication result
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
-  const where = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`].filter(Boolean).join(" · ");
+  const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
   const box = $("anBody");
   const mapLinks = (x) => { const s = document.createElement("span");
     const [lig, rec] = lrGenes(x);
@@ -9737,7 +9792,7 @@ async function showDots(genes, opts, first, compare) {  // fetch the dot plot da
   }
   box.textContent = "Drawing…";
   try {
-    const d = await post("/api/analysis/dots", { session: q.session, version: q.version, scope: q.scope, selection: AN.sel, sessions: q.sessions,
+    const d = await post("/api/analysis/dots", { session: q.session, version: q.version, scope: q.scope, selection: AN.sel, sessions: q.sessions, slices: q.slices,
       by: q.by, genes, within: q.within, first, compare });
     if (AN.req !== q || !$("anDlg").open) return;  // another result was opened, or the window closed, meanwhile
     const svg = dotPlotSVG(d, opts);

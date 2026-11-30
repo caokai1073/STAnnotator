@@ -2070,6 +2070,21 @@ def _used(b, c):
     return b
 
 
+def _slices_of(b):
+    """The slices of an analysis of some of a project's slices (Selected slices: {scope: "project", slices: [sample
+    ids]}), else None (one slice, or all)."""
+    x = b.get("slices") if b.get("scope") == "project" else None
+    return [str(v) for v in x] if isinstance(x, list) and x else None
+
+
+def _with_slices(r, c):
+    """A result of some of the project's slices names them (the page: "3 selected slices pooled")."""
+    if getattr(c, "only", None):
+        r["slices"] = [_sample_label(x) for x in c.only]
+        r["slice_ids"] = list(c.only)
+    return r
+
+
 def _keep_result(b, kind, result, table, sessions=()):
     """The last result of each analysis kind, kept with the annotation (analysis.keep_result) and, for an analysis of
     all slices (sessions: its Cells' annotations), with each slice's: Last result works after a reload and there."""
@@ -2128,7 +2143,7 @@ def _analysis_cells(b):
            json.dumps(b.get("sessions") or {}, sort_keys=True),
            nm.get("run_id"), json.dumps(nm.get("names") or {}, sort_keys=True),
            (embedding.current(s.sample_id) or {}).get("run_id"), s.versions()[-1],
-           _project_key(s, b) if b.get("scope") == "project" else None)
+           _project_key(s, b) if b.get("scope") == "project" else None, json.dumps(_slices_of(b)))
     return _cell_tables.get_or(key, lambda: _make_cells(s, b, sel))
 
 
@@ -2140,7 +2155,10 @@ def _project_key(s, b):
     if not pid:
         return None
     out = []
+    only = _slices_of(b)
     for sample, sid in sorted(joint.latest_sessions(pid, b.get("sessions")).items()):
+        if only is not None and sample not in only:
+            continue
         vs = sorted((config.SESSIONS / sid / "versions").glob("v*.json"))
         nm = config.SESSIONS / sid / "niches" / "run.json"
         out.append((sample, sid, vs[-1].name if vs else None, nm.stat().st_mtime if nm.exists() else None,
@@ -2155,7 +2173,8 @@ def _make_cells(s, b, sel):
         pid = projects.project_of(s.sample_id)
         if not pid:
             raise ValueError("this sample is not part of a project")
-        return analysis.cells(pid=pid, selection=sel, get_session=review_app._session, sessions=b.get("sessions"))
+        return analysis.cells(pid=pid, selection=sel, get_session=review_app._session, sessions=b.get("sessions"),
+                              only=_slices_of(b))
     v = b.get("version")
     return analysis.cells(s, None if v is None else int(v), selection=(sel or {}).get(s.sample_id) if sel else None)
 
@@ -2229,6 +2248,7 @@ async def api_analysis_run(req: Request):
         say(0.95, "keeping the result")
         with jobs.critical():  # (the result's files: written whole)
             bb = _used(b, c)
+            _with_slices(r, c)
             analysis.log_run(review_app._session(b["session"]), bb, r)
             _keep_result(bb, b["kind"], {**r, "id": key}, table, c.sessions)
         return {**r, "id": key}
@@ -2271,6 +2291,7 @@ async def api_communication_run(req: Request):
                 ANALYSES.popitem(last=False)
             from . import analysis
             bb = _used(b, c)
+            _with_slices(r, c)
             analysis.log_run(review_app._session(b["session"]), bb, r)
             _keep_result(bb, b.get("kind", "run"), {**r, "id": key, "kind": b.get("kind", "run")}, table, c.sessions)
             JOBS[job].update(progress=1.0, stage="done", done=True, result={**r, "id": key, "kind": b.get("kind", "run")})
@@ -2305,6 +2326,7 @@ async def api_coloc_run(req: Request):
                 ANALYSES.popitem(last=False)
             with jobs.critical():  # (the result's files: written whole)
                 bb = {**_used(b, c), "kind": "coloc"}
+                _with_slices(r, c)
                 analysis.log_run(review_app._session(b["session"]), bb, r)
                 _keep_result(bb, "coloc", {**r, "id": key}, table, c.sessions)
             JOBS[job].update(progress=1.0, stage="done", done=True, result={**r, "id": key})
@@ -2347,6 +2369,7 @@ async def api_trajectory_run(req: Request):
                 i += n
             from . import analysis
             bb = _used(b, c)
+            _with_slices(r, c)
             analysis.log_run(review_app._session(b["session"]), bb | {"kind": "trajectory"}, r)
             _keep_result(bb, f"trajectory_{r['method']}", r, table, c.sessions)  # the last result of each method
             JOBS[job].update(progress=1.0, stage="done", done=True, result=r)
@@ -2401,6 +2424,8 @@ async def api_claude_analysis(req: Request):
                                                                   "root", "alpha", "radius_um")}
     if q.get("group") == "__all__":  # every group against the other cells
         args["group"] = '"all"'
+    if q.get("scope") == "project" and q.get("slices"):  # Selected slices: the agent's tools take them as the scope
+        args["scope"] = json.dumps(list(q["slices"]), ensure_ascii=False)
     args["within"] = json.dumps(q.get("within") or None, ensure_ascii=False)
     return _json(_ask_claude(s, ANALYSIS_ASK[q["kind"]].format(**args) + ANALYSIS_ASK_END))
 
