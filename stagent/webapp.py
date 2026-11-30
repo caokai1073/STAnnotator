@@ -2081,7 +2081,8 @@ def _slices_of(b):
 def _with_slices(r, c):
     """A result of some of the project's slices names them (the page: "3 selected slices pooled")."""
     if getattr(c, "only", None):
-        r["slices"] = [_sample_label(x) for x in c.only]
+        sec = (projects.load(c.pid)["slices"] if c.pid else {})  # (as renamed in the project, as the page shows them)
+        r["slices"] = [str((sec.get(x) or {}).get("section") or _sample_label(x)) for x in c.only]
         r["slice_ids"] = list(c.only)
     return r
 

@@ -77,7 +77,11 @@ try:
     json.loads(mcp_server.de_genes(by="slice", group="a", scope=["a", "b"]))
     kept2 = c.get(f"/api/s/{sid}/results").json()["de"]
     assert kept2["request"]["scope"] == "project" and kept2["request"]["slices"] == two and kept2["result"]["slices"] == ["a", "b"], kept2["request"]
-    print("agent tools: slices as the scope; kept as the page's Last result")
+    # the agent's trajectory on some slices is pooled (the notebook replays it so, not on one slice)
+    json.loads(mcp_server.trajectory(method="spatial", start={"by": "cell type", "values": [types[0]]}, scope=["a", "b"]))
+    tj = json.load(open(Session(sid).dir / "trajectory" / "spatial.json"))
+    assert tj["pooled"] is True, tj.get("pooled")
+    print("agent tools: slices as the scope; kept as the page's Last result; a trajectory on them is pooled")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

@@ -7608,7 +7608,8 @@ function offText(r) {  // the windows off: "12 of 400 windows read" and, apart, 
 async function checkRegistration(note = "", more = [], opts = {}) {  // the cells against the nuclei over the whole tissue, by the app (no agent);
   // note: a sentence before its own (e.g. the automatic alignment's); more: buttons before its own (e.g. Undo)
   if (!st.sample || !st.sid) return;
-  if (ALIGN.checking === st.sample.sample_id) {  // (one started by itself, e.g. when the sample opened: its window comes)
+  if (ALIGN.checking === st.sample.sample_id && !note && !(more && more.length)) {  // (a plain Check while one started
+    // by itself runs, e.g. when the sample opened: its window comes; a check with its own note or Undo goes ahead)
     toast("The registration check of this sample is running: its window opens when it ends", 5000);
     return;
   }

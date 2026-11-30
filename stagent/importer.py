@@ -1943,8 +1943,8 @@ def place_cells(sample_id, A, image, image_kind="H&E", by="file", progress=print
     M = np.c_[A[:, :2] @ np.linalg.inv(old[:, :2]), A[:, 2] - A[:, :2] @ np.linalg.inv(old[:, :2]) @ old[:, 2]]
     _move_outlines(sample_id, M)
     m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                     "image_pending", "registration_affine", "registration_by",
-                                                     "alignment_check")}  # (Undo: its check comes back too)
+                                                     "image_pending", "registration_affine", "registration_by")}
+    m["placement_previous"]["alignment_check"] = _check_of_placement(m, sample_id)  # (Undo: its check comes back too)
     m["placement_previous"]["placement_affine"] = old.tolist()
     cells["px"], cells["py"] = pxy[:, 0], pxy[:, 1]
     _write_cells(d, cells.drop(columns=[c for c in ("px_import", "py_import") if c in cells]))
@@ -2331,8 +2331,8 @@ def remove_images(sample_id, ids, progress=print):
         else:  # no image left: the cells stay where they are (their pixels, outlines and regions too) on a blank
             m = _meta(sample_id)  # background, so the viewer has nothing to read again; Undo puts the image back
             m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                             "image_pending", "registration_affine", "registration_by",
-                                                             "alignment_check")}
+                                                             "image_pending", "registration_affine", "registration_by")}
+            m["placement_previous"]["alignment_check"] = _check_of_placement(m, sample_id)
             m["placement_previous"]["placement_affine"] = placement(sample_id).tolist()
             m.update(he_path=None, image_kind="none")
             dump_json(m, config.SAMPLES / sample_id / "meta.json", indent=1)
@@ -2374,6 +2374,22 @@ def remove_image(sample_id, image_id):
     m["images"] = keep
     dump_json(m, config.SAMPLES / sample_id / "meta.json", indent=1)
     return {"removed": image_id}
+
+
+def _check_of_placement(m, sample_id):
+    """The alignment check of the placement in place, to keep for Undo: made on these cells (its key is the cells'
+    file's now), or Align automatically's on this image with corrections since (registration_by "auto + ..."); else
+    None (an older placement's, e.g. before a registration file: Undo must not bring it back for another one)."""
+    from . import regcheck
+    ac = m.get("alignment_check")
+    if not ac:
+        return None
+    img = image_of(sample_id)
+    key = str(ac.get("key") or "")
+    if img and (key == regcheck._key(sample_id, img) or
+                (str(m.get("registration_by") or "").startswith("auto") and key.endswith(f":{img}"))):
+        return ac
+    return None
 
 
 def undo_placement(sample_id):

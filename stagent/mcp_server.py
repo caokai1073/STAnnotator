@@ -2055,7 +2055,8 @@ def trajectory(method: str = "spatial", within: Optional[dict] = None, start: Op
     for s in c.sessions:
         n = len(s.cells)
         tr.save(s, t[i:i + n], raw[i:i + n], r, run_id, {k: v[i:i + n] for k, v in masks.items() if v is not None},
-                {"scope": scope})
+                {"scope": "project" if isinstance(scope, (list, tuple)) else scope,   # (some slices: pooled too)
+                 **({"slices": list(c.only or [])} if isinstance(scope, (list, tuple)) else {})})
         i += n
     r["label"] = tr.label(r)
     _keep(c, scope, f"trajectory_{r['method']}", {"kind": "trajectory", "method": method, "within": within or {},

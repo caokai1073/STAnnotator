@@ -130,6 +130,7 @@ def _settle(r):
             print(f"job {r.job}: could not {'take back' if stopped else 'clean up'}: {e}")
 
 
+_idle = threading.Lock()
 IDLE_HOOKS = []  # called after the last run ends, before the memory is handed back (webapp: caches let go of the
                  # arrays only a run needs)
 
@@ -138,13 +139,14 @@ def _release_if_idle(done):
     """After a run: the memory its arrays took handed back to the system (the allocator keeps it otherwise, so the app
     stays as large as at its peak) when no other run is still going; first the IDLE_HOOKS (the caches' large arrays,
     which no run uses then)."""
-    if any(x is not done and x.thread is not None and x.thread.is_alive() for x in list(RUNS.values())):
-        return
-    for hook in list(IDLE_HOOKS):
-        try:
-            hook()
-        except Exception as e:  # (never fails the run that ended)
-            print(f"idle hook {getattr(hook, '__name__', hook)}: {e}")
+    with _idle:  # (spawn holds it while it starts a run: no run starts between the check and the hooks)
+        if any(x is not done and x.thread is not None and x.thread.is_alive() for x in list(RUNS.values())):
+            return
+        for hook in list(IDLE_HOOKS):
+            try:
+                hook()
+            except Exception as e:  # (never fails the run that ended)
+                print(f"idle hook {getattr(hook, '__name__', hook)}: {e}")
     from . import config
     config.release_memory()
 
@@ -175,7 +177,8 @@ def spawn(job, work):
             _local.run = None
             _release_if_idle(r)
     r.thread = threading.Thread(target=body, daemon=True)
-    r.thread.start()
+    with _idle:
+        r.thread.start()
     return r
 
 
