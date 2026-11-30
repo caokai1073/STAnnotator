@@ -8791,13 +8791,16 @@ function fillSlicePicks() {
     });
   }
 }
-function poolText(o) {  // "this slice", "all slices pooled" or "2 selected slices pooled (A, B)": o a request (slices:
-  // sample ids) or a result (slices: names)
+function poolText(o, names) {  // "this slice", "all slices pooled" or "selected slices pooled" (one: "selected
+  // slice"), as short as the others; names: with the slices named, for a tooltip. o: a request (slices: sample ids)
+  // or a result (slices: names)
   if (!o || o.scope !== "project") return "this slice";
   const xs = o.slices;
   if (!xs || !xs.length) return "all slices pooled";
+  const short = xs.length > 1 ? "selected slices pooled" : "selected slice";
+  if (!names) return short;
   const nm = xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
-  return xs.length > 1 ? `${xs.length} selected slices pooled (${nm.join(", ")})` : `1 selected slice (${nm[0]})`;
+  return `${short}: ${nm.join(", ")}`;
 }
 function anScope() { return ["project", "slices"].includes($("aScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 function anSelection(scope = anScope()) {  // the cells selected in the UMAP window, {sample_id: rows}
@@ -8844,8 +8847,10 @@ async function loadAnOptions(force) {  // the groupings of the open annotation (
   fillSelect("aWBy", items(many), undefined, ["", "all cells"]);
   anGroups(); anWithin(); anReplicates();
   // (missing: the slices without it, or one reason, e.g. niches not from one run of these slices together)
-  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => (s.length === 1 && / /.test(s[0]) ? `${anLabel(k)}: ${s[0]}`
+  const why = (s) => s.length === 1 && / /.test(s[0]);  // (a reason: shown short, in full in the tooltip)
+  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => (why(s) ? `${anLabel(k)} not from one run`
     : `no ${anLabel(k)} in ${s.length} slice${s.length > 1 ? "s" : ""}`));
+  $("aninfo").title = Object.entries(AN.opts.missing || {}).filter(([, s]) => why(s)).map(([k, s]) => `${anLabel(k)}: ${s[0]}`).join("\n");
   $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, poolText(anScope() === "project" ? { scope: "project", slices: slicesOf("aScope") } : null),
     sel ? "UMAP selection available" : null, ...miss].filter(Boolean).join(" · ");
   $("aRun").disabled = !many.length;
@@ -9251,6 +9256,7 @@ async function showAnalysis() {
 function showColoc(r) {  // the groups x groups matrix (z, or observed / expected) and the strongest pairs
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
   $("anTitle").textContent = `Co-localization of ${anLabel(r.by)} within ${r.radius_um} µm`;
+  $("anSub").title = poolText(r, true);
   $("anSub").textContent = [poolText(r), within && `only ${within}`,
     `${Object.values(r.n_cells).reduce((a, b) => a + b, 0).toLocaleString()} cells`, `${r.n_pairs.toLocaleString()} neighbor pairs`,
     `${r.n_perm} shuffles`].filter(Boolean).join(" · ");
@@ -9439,6 +9445,7 @@ async function showTrajectory(r, q) {
   $("anTitle").hidden = false; $("anTitle").textContent = r.label;
   const how = r.method === "spatial" ? (r.axis.end ? "position between the two groups (0 to 1)" : "distance in the tissue")
     : `diffusion pseudotime${r.method === "mixed" ? `, weight of space ${r.alpha}` : ""}` + (r.n_graph_cells < r.n_on_trajectory ? ` (graph of ${r.n_graph_cells.toLocaleString()} sampled cells)` : "");
+  $("anSub").title = poolText(q, true);
   $("anSub").textContent = [poolText(q), within && `only ${within}`,
     `${r.n_on_trajectory.toLocaleString()} cells ordered`, how].filter(Boolean).join(" · ");
   $("anNote").textContent = r.note || ""; $("anLegend").textContent = ""; $("anBody").textContent = "";
