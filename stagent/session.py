@@ -218,9 +218,10 @@ class Session:
 
     @property
     def counts(self):
-        if self._counts is None:
-            self._counts = shared_counts(self.sample_dir)
-        return self._counts
+        X = self._counts  # (a local: the app's caches may let it go meanwhile, webapp._slim_caches)
+        if X is None:
+            X = self._counts = shared_counts(self.sample_dir)
+        return X
 
     # ---------- creation / persistence ----------
     @classmethod

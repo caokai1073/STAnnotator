@@ -63,16 +63,41 @@ class Cells:
 
     @property
     def X(self):
-        if self._X is None:
-            self._X = model.lognorm(sp.vstack([s.counts for s in self.sessions]).tocsr()).tocsr()
-        return self._X
+        X = self._X  # (a local: slim may let it go meanwhile)
+        if X is None:
+            X = self._X = model.lognorm(sp.vstack([s.counts for s in self.sessions]).tocsr()).tocsr()
+        return X
+
+    def cols(self, idx):
+        """X[:, idx] (CSR): from X when it is held, else lognorm of those genes' counts only (each cell's factor from
+        all its counts, as lognorm computes it: the same values to the bit), without making the whole X (a dot plot
+        after a run that let it go, see slim)."""
+        X = self._X  # (a local: slim may let it go meanwhile)
+        if X is not None:
+            return X[:, idx]
+        parts = []
+        for s in self.sessions:
+            M = s.counts
+            tot = np.asarray(M.sum(1)).ravel().astype(np.float32)  # (whole counts: exact in float32 below 2^24)
+            tot[tot == 0] = 1
+            inv = np.float32(100.0) / tot
+            sub = sp.csr_matrix(M[:, idx], dtype=np.float32)
+            vals = np.log1p(sub.data * np.repeat(inv, np.diff(sub.indptr)))
+            parts.append(sp.csr_matrix((vals.astype(np.float32), sub.indices, sub.indptr), shape=sub.shape))
+        return sp.vstack(parts).tocsr()
+
+    def slim(self):
+        """Let X and E go (the run that needed them ended): kept, they hold a copy of every slice's matrix until the
+        table leaves the cache. Made again when asked (cols needs neither)."""
+        self._X = self._E = None
 
     @property
     def E(self):
         """expm1 of X's nonzeros (the normalized counts), for the means of _stats."""
-        if self._E is None:
-            self._E = np.expm1(self.X.data)
-        return self._E
+        E = self._E  # (a local: slim may let it go meanwhile)
+        if E is None:
+            E = self._E = np.expm1(self.X.data)
+        return E
 
     def replicates(self):
         """The columns a pseudobulk replicate can be (DESeq2): slice, and the metadata columns with one value per slice;
@@ -715,7 +740,7 @@ def dots(c, by, genes, within=None, first=(), max_groups=25, compare=None):
         gi = {g: i for i, g in enumerate(order)}
         rows = np.where(m & np.isin(col, order))[0]
         G = sp.csr_matrix((np.ones(len(rows), np.float32), ([gi[x] for x in col[rows]], rows)), shape=(len(order), len(col)))
-    X = c.X[:, [pos[g] for g in genes]].tocsc()
+    X = c.cols([pos[g] for g in genes]).tocsc()
     n = np.asarray(G.sum(1)).ravel()
     det = X.copy()
     det.data = (det.data > 0).astype(np.float32)

@@ -2132,6 +2132,26 @@ def api_results(req):
 _cell_tables = LRU(2)  # the last cell tables (dot plots of one result ask for them again and again)
 
 
+def _slim_caches():
+    """No run going: the cached cell tables keep their labels but let their matrices go (X, E: a copy of every
+    slice's counts), and every annotation in memory but the one open in the page (viewer.json) lets its counts go
+    (a project's run reads every slice's): the app gets back to its size before the run, as Refresh does, without
+    losing what the page shows. A later run or dot plot reads them again (seconds)."""
+    keep = claudelink.viewer_state().get("session")
+    with _cell_tables.lock:
+        tables = list(_cell_tables.values())
+    held = [s for c in tables for s in getattr(c, "sessions", ())] + list(review_app._sessions.values())
+    for c in tables:
+        if hasattr(c, "slim"):
+            c.slim()
+    for s in held:
+        if getattr(s, "id", None) != keep:
+            s._counts = None
+
+
+jobs.IDLE_HOOKS.append(_slim_caches)
+
+
 def _analysis_cells(b):
     """The cell table of an analysis request: {session, version, scope ("slice" or "project"), selection}; the
     selection ({sample_id: rows}) is also kept for the agent's tools."""
