@@ -3,6 +3,8 @@ let their matrices go (X, E), the annotations they hold that are not open let th
 a jobs idle hook). A dot plot then reads only its genes (Cells.cols: the same values as X's columns, to the bit);
 another run makes X again. Runs in a temporary data folder (a project of three slices)."""
 import json, os, shutil, tempfile, time
+from stagent.osutil import mac_malloc_restart
+mac_malloc_restart()  # (macOS: run as the app runs, with MallocLargeCache=0, else freed memory stays in the process)
 import numpy as np, scipy.sparse as sp
 EX = os.path.join(os.path.dirname(__file__), "..", "examples", "cadinu_merfish")
 home = tempfile.mkdtemp(prefix="stagent_slim_")
