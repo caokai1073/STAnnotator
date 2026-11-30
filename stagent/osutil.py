@@ -55,6 +55,34 @@ def release_memory():
         pass
 
 
+MAC_MALLOC_ENV = {"MallocLargeCache": "0"}  # macOS: read by malloc when the process starts
+
+
+def mac_malloc_restart(argv=None):
+    """macOS: start this process again with MallocLargeCache=0 when it was started without it. macOS's malloc keeps
+    freed large blocks in the process and counts them in its memory (Activity Monitor), and malloc_zone_pressure_relief
+    does not hand them back: an analysis's freed arrays stayed (a Mac tester, 485k cells, All slices: 6.4 GB after
+    Signal by default, 0.76 GB with it; analyses about 18% slower). Set in Python it is too late: so the process
+    replaces itself (os.execv: same pid, stdin / stdout kept, which the MCP server talks over) with the variable set.
+    argv: the command to run again (default: sys.orig_argv, or the frozen app's executable and arguments). Elsewhere,
+    when already set, or when the user set MallocLargeCache themselves: nothing. Never raises."""
+    import sys
+    if sys.platform != "darwin" or os.environ.get("STAGENT_NO_MALLOC_RESTART") or \
+            any(k in os.environ for k in MAC_MALLOC_ENV):
+        return
+    try:
+        if argv is None:
+            argv = ([sys.executable] + sys.argv[1:]) if getattr(sys, "frozen", False) else list(getattr(sys, "orig_argv", []) or [])
+        if not argv:
+            return
+        env = dict(os.environ, **MAC_MALLOC_ENV)
+        sys.stdout and sys.stdout.flush()
+        sys.stderr and sys.stderr.flush()
+        os.execve(sys.executable, argv, env)
+    except Exception:
+        pass  # (as before: the memory is given back to malloc only)
+
+
 def memory_mb():
     """The app's memory as the system counts it, in MB: {"footprint", "resident", "reusable"}, None where unknown.
     macOS: phys_footprint is what Activity Monitor shows as Memory; pages the allocator gave back as reusable

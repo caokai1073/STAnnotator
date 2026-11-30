@@ -68,6 +68,9 @@ def _check_package():
 
 
 def main(argv=None):
+    if argv is None:  # (the command line: macOS starts again with MallocLargeCache=0, so freed memory goes back)
+        from .osutil import mac_malloc_restart
+        mac_malloc_restart()
     _check_package()
     ap = argparse.ArgumentParser(prog="stagent", description="Spatial cell type annotation with Claude.")
     sub = ap.add_subparsers(dest="cmd", required=True)

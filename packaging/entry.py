@@ -148,6 +148,11 @@ def _installation_whole():
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
+    try:  # (macOS: again with MallocLargeCache=0, before anything is loaded; an installation missing it: said below)
+        from stagent.osutil import mac_malloc_restart
+        mac_malloc_restart()
+    except Exception:
+        pass
     args = [a for a in sys.argv[1:] if not a.startswith("-psn_")]  # Finder may pass a process serial number
     # the macOS app opened from Finder or the Dock (no subcommand, no terminal); a subcommand keeps its output (Claude
     # Code talks to "mcp" over stdin / stdout)

@@ -2908,4 +2908,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from .osutil import mac_malloc_restart  # (macOS: again with MallocLargeCache=0, so freed memory goes back)
+    mac_malloc_restart()
     main()
