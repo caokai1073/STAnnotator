@@ -164,6 +164,19 @@ try:
     m = json.load(open(mf)); m.update(he_path=own, image_kind="DAPI", registration_by=None); m.pop("check_pending", None)
     json.dump(m, open(mf, "w")); webapp._drop_view("s1")
     assert reg()["image"] == "instrument" and reg()["state"] == "optional", reg()
+    # Undo of a new alignment: the placement put back with its own check (an earlier Align automatically's), not the
+    # undone alignment's (a tester: after Undo, Check no longer offered Align again on the earlier placement)
+    from stagent.align import AUTO_METHOD
+    m = json.load(open(mf)); m.update(registration_by="auto", alignment_check={"key": regcheck._key("s1", own), "verdict": "local shifts", "median_um": 13.6})
+    json.dump(m, open(mf, "w"))
+    importer.place_cells("s1", [[1 / PS, 0, 0], [0, 1 / PS, 0]], own, "H&E", by="auto", progress=lambda *a: None)
+    m = json.load(open(mf)); m["alignment_check"] = {"key": regcheck._key("s1", own), "verdict": "fine", "median_um": 1.0, "auto_method": AUTO_METHOD}
+    json.dump(m, open(mf, "w"))
+    importer.undo_placement("s1")
+    ac = json.load(open(mf))["alignment_check"]
+    assert ac.get("median_um") == 13.6 and "auto_method" not in ac and ac["key"] == regcheck._key("s1", importer.image_of("s1")), ac
+    assert regcheck.automatic_placement(json.load(open(mf)), importer.image_of("s1"), older=True)
+    print("Undo puts back the earlier placement's alignment check")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

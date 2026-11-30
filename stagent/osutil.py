@@ -55,6 +55,46 @@ def release_memory():
         pass
 
 
+def memory_mb():
+    """The app's memory as the system counts it, in MB: {"footprint", "resident", "reusable"}, None where unknown.
+    macOS: phys_footprint is what Activity Monitor shows as Memory; pages the allocator gave back as reusable
+    (release_memory) still count as resident until the system takes them, but not in the footprint. Linux: VmRSS.
+    Windows: the working set. Never raises."""
+    import sys
+    out = {"footprint": None, "resident": None, "reusable": None}
+    try:
+        if sys.platform.startswith("linux"):
+            with open("/proc/self/status") as f:
+                rss = next(int(l.split()[1]) for l in f if l.startswith("VmRSS")) // 1024
+            out.update(footprint=rss, resident=rss)
+        elif sys.platform == "darwin":
+            import ctypes
+            lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            task = ctypes.c_uint.in_dll(lib, "mach_task_self_")
+            buf = (ctypes.c_uint64 * 64)()                       # task_vm_info, larger than any revision of it
+            count = ctypes.c_uint(ctypes.sizeof(buf) // 4)       # (in natural_t units)
+            if lib.task_info(task, 22, ctypes.byref(buf), ctypes.byref(count)) == 0:   # 22: TASK_VM_INFO
+                mb = lambda off: buf[off // 8] // 2 ** 20
+                out.update(resident=mb(16), reusable=mb(80))     # resident_size, reusable
+                if count.value * 4 >= 152:                       # phys_footprint at byte 144 (revision 1 on)
+                    out["footprint"] = mb(144)
+        elif sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + \
+                           [(n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                                                         "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                                                         "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+            pmc = PMC(); pmc.cb = ctypes.sizeof(PMC)
+            if ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+                out.update(footprint=pmc.WorkingSetSize // 2 ** 20, resident=pmc.WorkingSetSize // 2 ** 20)
+    except Exception:
+        pass
+    return out
+
+
 def save_counts(path, X):
     """A sparse matrix as scipy.sparse.save_npz writes it (load_npz reads it, older versions of the app too), with the
     fastest zip compression: about 4x faster to write than save_npz's default for ~25% more bytes (a 177,000 x 5,000

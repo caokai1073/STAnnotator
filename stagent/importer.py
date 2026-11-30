@@ -1943,7 +1943,8 @@ def place_cells(sample_id, A, image, image_kind="H&E", by="file", progress=print
     M = np.c_[A[:, :2] @ np.linalg.inv(old[:, :2]), A[:, 2] - A[:, :2] @ np.linalg.inv(old[:, :2]) @ old[:, 2]]
     _move_outlines(sample_id, M)
     m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                     "image_pending", "registration_affine", "registration_by")}
+                                                     "image_pending", "registration_affine", "registration_by",
+                                                     "alignment_check")}  # (Undo: its check comes back too)
     m["placement_previous"]["placement_affine"] = old.tolist()
     cells["px"], cells["py"] = pxy[:, 0], pxy[:, 1]
     _write_cells(d, cells.drop(columns=[c for c in ("px_import", "py_import") if c in cells]))
@@ -2330,7 +2331,8 @@ def remove_images(sample_id, ids, progress=print):
         else:  # no image left: the cells stay where they are (their pixels, outlines and regions too) on a blank
             m = _meta(sample_id)  # background, so the viewer has nothing to read again; Undo puts the image back
             m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                             "image_pending", "registration_affine", "registration_by")}
+                                                             "image_pending", "registration_affine", "registration_by",
+                                                             "alignment_check")}
             m["placement_previous"]["placement_affine"] = placement(sample_id).tolist()
             m.update(he_path=None, image_kind="none")
             dump_json(m, config.SAMPLES / sample_id / "meta.json", indent=1)
@@ -2385,6 +2387,13 @@ def undo_placement(sample_id):
     m = _meta(sample_id)
     m.update(image_pending=prev.get("image_pending"), registration_affine=prev.get("registration_affine"),
              placement_previous=None)
+    if "alignment_check" in prev:  # the check of the placement put back (an earlier Align automatically's, say), not
+        ac = prev["alignment_check"]  # the undone alignment's: same cells, same image, so it holds for the new file
+        if ac:
+            from . import regcheck
+            m["alignment_check"] = dict(ac, key=regcheck._key(sample_id, image_of(sample_id)))
+        else:
+            m.pop("alignment_check", None)
     dump_json(m, config.SAMPLES / sample_id / "meta.json", indent=1)
     return r
 

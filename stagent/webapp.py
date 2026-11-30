@@ -1628,6 +1628,7 @@ async def api_registration_check(req: Request):
                 # alignment's check (align.LOCAL_SHARE of the windows, or one far off), not on the whole-tissue median,
                 # which a shift in one place hardly moves
                 "windows_off": r.get("windows_off"), "trusted_windows": r.get("trusted_windows"),
+                "windows_off_read": r.get("windows_off_read"), "windows_shifted_far": r.get("windows_shifted_far"),
                 "share_off": round(r.get("windows_off", 0) / max(r.get("trusted_windows") or 0, 1), 3),
                 "share_in_areas": r.get("share_in_areas"), "large_shift": r.get("large_shift"),
                 # unread windows the middle pass moves onto their nuclei (searched further, confirmed once moved)
@@ -4172,10 +4173,10 @@ def steps_of(s, sample=None):
             elif rc.get("older_automatic") and rc.get("verdict") != "fine":
                 # placed by an earlier Align automatically (no size scan then), off in places: aligning again may do
                 # better than moving the cells locally
-                reg = {"state": "todo", "advise": "align",
+                reg = {"state": "todo", "advise": "align", "reason": "older_automatic",
                        "detail": f"checked {rc['time'][:10]}: the cells sit off their nuclei in places; this image was "
                                  "aligned automatically by an earlier version, which now also fits the pixel size: "
-                                 "align it again (Align again), or do the local registration (Check)"}
+                                 "align it again (Align again), or Check for the local registration"}
             elif rc.get("new_alignment"):  # far off over most of the tissue: not done (the window's Align again closed)
                 reg = {"state": "todo", "advise": "align",
                        "detail": f"checked {rc['time'][:10]}: the cells sit far off their nuclei over most of the "

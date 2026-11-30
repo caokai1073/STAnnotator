@@ -227,7 +227,7 @@ def cells(session=None, version=None, pid=None, selection=None, get_session=None
             lab[mk if mk not in BUILTIN and mk not in lab else f"meta:{mk}"] = np.full(n, str(mv), dtype=object)  # (not over a region grouping)
         parts.append(pd.DataFrame(lab))
     for k in unjoint:
-        missing[k] = ["not from one run of all slices together: run it for the project"]
+        missing[k] = ["not from one run of these slices together: run it for the project"]  # (a reason, not slices)
     labels = pd.concat(parts, ignore_index=True)
     labels = labels[[c for c in labels.columns if labels[c].notna().any()]]
     slices = np.concatenate([np.full(len(s.cells), s.sample_id, dtype=object) for s in S])

@@ -7283,7 +7283,9 @@ async function loadSteps() {
       : img === "instrument" ? ["Check", () => checkRegistration()]  // (the full check; an H&E: Add)
       : img === "error" ? (/Refresh/.test(x.detail || "") ? ["Refresh", () => refreshAll()]  // (still copying: read it again)
         : ["Locate…", () => openImageRelink(x.path)])  // (moved or unreadable: the same file where it is now)
-      : img === "placed" && x.advise === "align" ? ["Align again", () => openAlignChoice({ why: "The check found the cells far off their nuclei over most of the tissue." })]  // (the check: far off over most of the tissue)
+      : img === "placed" && x.advise === "align" ? ["Align again", () => openAlignChoice({ why: x.reason === "older_automatic"
+          ? "This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size."
+          : "The check found the cells far off their nuclei over most of the tissue." })]  // (the check: far off over most of the tissue)
       : act;  // (an image still copying: read it again when complete)
     if (x.key === "priors" && x.state !== "not needed") {  // Check (the Prior window), then Accept: only then ✓
       const key = `${smp}|${x.organ || ""}`;
@@ -7322,6 +7324,12 @@ async function loadSteps() {
         const db = Object.assign(document.createElement("button"), { textContent: "Discard", title: "Take images out of this sample (the H&E, the DAPI, a stain…): their files stay where they are" });
         db.onclick = (e) => { e.stopPropagation(); openImageDiscard(); };
         right.append(db);
+      }
+      if (x.key === "registration" && img === "placed" && x.advise === "align" && !x.open) {  // Align again is the main
+        // one; Check too: its window offers the local registration on this placement instead
+        const cb = Object.assign(document.createElement("button"), { textContent: "Check", title: "The registration check: the cells against the nuclei over the whole tissue; its window offers aligning again or the local registration" });
+        cb.onclick = (e) => { e.stopPropagation(); checkRegistration(); };
+        right.append(cb);
       }
       const b = Object.assign(document.createElement("button"), { textContent: a[0], title: x.open ? "Open one of this sample's annotations (Data → Annotation)" : help });
       if (x.key === r.next) b.classList.add("primary");
@@ -7593,9 +7601,17 @@ async function quickCheck(sample) {  // the image the cells were just put on by 
   else if (r.verdict === "off") toast(`Quick check: the cells sit off the nuclei of this image (read in ${Math.round(100 * (r.read_share || 0))}% of ${r.n_windows} windows): it is probably not their image (another run's DAPI, the wrong file). Steps → Image → Check runs the full check; or choose the right image.`, 15000);
   else toast(`Quick check of ${name}'s image: not clear (${r.n_windows} windows). Steps → Image → Check runs the full check.`, 10000);
 }
+function offText(r) {  // the windows off: "12 of 400 windows read" and, apart, those shifted further (not among the read)
+  const read = r.windows_off_read != null ? r.windows_off_read : r.windows_off, far = r.windows_shifted_far || 0;
+  return `${read} of ${r.trusted_windows} windows read` + (far ? `, and ${far} more shifted further` : "");
+}
 async function checkRegistration(note = "", more = [], opts = {}) {  // the cells against the nuclei over the whole tissue, by the app (no agent);
   // note: a sentence before its own (e.g. the automatic alignment's); more: buttons before its own (e.g. Undo)
   if (!st.sample || !st.sid) return;
+  if (ALIGN.checking === st.sample.sample_id) {  // (one started by itself, e.g. when the sample opened: its window comes)
+    toast("The registration check of this sample is running: its window opens when it ends", 5000);
+    return;
+  }
   ALIGN.own++;  // (not taken for a check started elsewhere)
   try { return await checkRegistrationRun(note, more, opts); } finally { ALIGN.own--; }
 }
@@ -7641,7 +7657,7 @@ async function checkRegistrationShow(sample, note, more, opts) {
     const back = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off : 0;
     const more = back >= 2 && back >= 0.05 * r.windows_off;
     return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue, after the local registration: much of it still sits far from its nuclei (a distorted or folded section, or a wrong placement). This placement is the one Align automatically finds on this image (aligning again gives the same).` +
-      (more ? ` Another round of the local registration starts from where the last one left the cells (windows off their nuclei: ${r.windows_off}, about ${r.after_windows_off} after).` : "") +
+      (more ? ` Another round of the local registration starts from where the last one left the cells (off their nuclei: ${offText(r)}; about ${r.after_windows_off} of the windows read after).` : "") +
       (st.desktop || st.chatAvailable ? ` ${more ? "Or align" : "Align"} it with the agent, which compares the candidate placements by eye, or give a registration file.`
         : ` ${more ? "Or give" : "Give"} a registration file.`),
       [["Close", false, async () => $("rgDlg").close()],
@@ -7652,7 +7668,7 @@ async function checkRegistrationShow(sample, note, more, opts) {
     return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue: much of it sits far from its nuclei, as in a distorted or folded section. This placement is already the one Align automatically finds on this image (aligning again gives the same), so the local registration comes first: it moves the cells onto their nuclei where it reads them, large shifts too. If it cannot, align the image with the agent or give a registration file.`,
       [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
   if (r.older_automatic && r.verdict !== "fine" && !r.new_alignment)  // aligned automatically by an earlier version
-    return regDialog(sample, title, r.figure, `The cells sit off their nuclei in places (${r.windows_off} of ${r.trusted_windows} windows, up to ${r.max_offset_um} µm). This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size, so aligning it again may put the cells on their nuclei better than moving them locally. Align again shows its result (Undo puts the cells back); or do the local registration on this placement.`,
+    return regDialog(sample, title, r.figure, `The cells sit off their nuclei in places (${offText(r)}, up to ${r.max_offset_um} µm). This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size, so aligning it again may put the cells on their nuclei better than moving them locally. Align again shows its result (Undo puts the cells back); or do the local registration on this placement.`,
       [["Close", false, async () => $("rgDlg").close()], ["Do local registration", false, async () => { $("rgDlg").close(); await localRegistration(sample); }],
        ["Align again", true, async () => { $("rgDlg").close(); openAlignChoice({ why: "This image was aligned automatically by an earlier version." }); }]]);
   if (r.verdict === "fine" && opts.quiet) { toast(`${name}: the cells sit on the nuclei of the instrument's image (median offset ${r.median_offset_um} µm)`, 6000); return; }
@@ -7676,13 +7692,13 @@ async function checkRegistrationShow(sample, note, more, opts) {
   const unreadNote = r.read_share != null && r.read_share < 0.6 ? ` The offset could not be read on ${Math.round(100 * (1 - r.read_share))}% of the tissue (grey on the map), mostly where the image shows few nuclei (loose tissue), sometimes torn or folded tissue: the local registration leaves the cells there. If they look off on the map, a torn piece can be outlined as a region and fitted by the agent.` : "";
   if (r.median_offset_um != null && r.median_offset_um <= 3 && little)  // (scattered windows the correction would still
     // bring back, 2 or more: the user may correct them anyway)
-    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off (${r.windows_off} of ${r.trusted_windows} windows, up to ${r.max_offset_um} µm), too little to need a correction.` +
+    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off (${offText(r)}, up to ${r.max_offset_um} µm), too little to need a correction.` +
       (helps != null && helps >= 2 ? ` Correct them anyway moves the cells onto their nuclei there (windows off: about ${r.after_windows_off} after).` : "") + unreadNote,
       [...(helps != null && helps >= 2 ? [["Correct them anyway", false, async () => { $("rgDlg").close(); await localRegistration(sample); }]] : []), close]);
   if ((r.after_median_um != null && r.after_median_um > 10) || (helps != null && helps <= 0))  // the correction would not bring them onto their nuclei
     return regDialog(sample, title, r.figure, `The cells sit off their nuclei (median ${r.median_offset_um} µm) and a local correction would not bring them back: align the image again (Steps → Image → Align, or a registration file).`, [close]);
   const what = r.verdict === "global" ? "The whole tissue is slightly off its nuclei" : `${r.n_areas} area(s) sit off their nuclei`;
-  const gain = helps != null && r.trusted_windows ? `windows off their nuclei: ${r.windows_off} of ${r.trusted_windows}, about ${r.after_windows_off} after`
+  const gain = helps != null && r.trusted_windows ? `off their nuclei: ${offText(r)}; about ${r.after_windows_off} of the windows read after`
     : `the median offset goes from ${r.median_offset_um} to about ${r.after_median_um} µm`;
   regDialog(sample, title, r.figure, `${what} (up to ${r.max_offset_um} µm). The local registration moves the cells onto their nuclei there (up to ${r.moves_um_max} µm; ${gain}); regions keep their cells. You see the result before you accept it.` + unreadNote,
     [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
@@ -8781,7 +8797,7 @@ function poolText(o) {  // "this slice", "all slices pooled" or "2 selected slic
   const xs = o.slices;
   if (!xs || !xs.length) return "all slices pooled";
   const nm = xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
-  return `${xs.length} selected slice${xs.length > 1 ? "s" : ""} pooled (${nm.join(", ")})`;
+  return xs.length > 1 ? `${xs.length} selected slices pooled (${nm.join(", ")})` : `1 selected slice (${nm[0]})`;
 }
 function anScope() { return ["project", "slices"].includes($("aScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 function anSelection(scope = anScope()) {  // the cells selected in the UMAP window, {sample_id: rows}
@@ -8827,7 +8843,9 @@ async function loadAnOptions(force) {  // the groupings of the open annotation (
   pick("aCols", ["cell type", "lineage"], Object.keys(g));
   fillSelect("aWBy", items(many), undefined, ["", "all cells"]);
   anGroups(); anWithin(); anReplicates();
-  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => `no ${anLabel(k)} in ${s.length} slice(s)`);
+  // (missing: the slices without it, or one reason, e.g. niches not from one run of these slices together)
+  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => (s.length === 1 && / /.test(s[0]) ? `${anLabel(k)}: ${s[0]}`
+    : `no ${anLabel(k)} in ${s.length} slice${s.length > 1 ? "s" : ""}`));
   $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, poolText(anScope() === "project" ? { scope: "project", slices: slicesOf("aScope") } : null),
     sel ? "UMAP selection available" : null, ...miss].filter(Boolean).join(" · ");
   $("aRun").disabled = !many.length;

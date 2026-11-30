@@ -12,11 +12,10 @@ import h5py
 from stagent import importer, joint, projects, config, model
 
 
-def rss():
-    try:
-        return int(next(l for l in open("/proc/self/status") if l.startswith("VmRSS")).split()[1]) // 1024
-    except (OSError, StopIteration):
-        return None
+def rss():  # (the app's memory as the system counts it: macOS's footprint, Activity Monitor's Memory; Linux's RSS)
+    from stagent.osutil import memory_mb
+    m = memory_mb()
+    return m["footprint"] if m["reusable"] is None else f"{m['footprint']} (resident {m['resident']}, of it reusable {m['reusable']})"
 
 
 try:

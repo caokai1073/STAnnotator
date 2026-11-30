@@ -487,6 +487,9 @@ def summary(s, focus=None, version=None, progress=None):
                "local" if affine["max_offset_um"] < OFF_UM else "global and local")
     return {"verdict": verdict, "windows": int(len(a)), "trusted_windows": int(trusted.sum()), "window_um": w["window_um"],
             "windows_off": n_off,
+            # (its parts: the windows read that are off, out of trusted_windows; and the windows shifted further, which
+            # the fine windows cannot read: the large shifts' and the middle pass's)
+            "windows_off_read": int(((tot >= OFF_UM) & trusted & ~false).sum()), "windows_shifted_far": int(big.sum()) + n_mid,
             # the alignment check's rule for a local registration (align.LOCAL_SHARE): the share of the windows in
             # areas of 2 or more neighboring windows off, or a large shift
             "share_in_areas": round(sum(len(c) for c in comps if len(c) >= 2) / max(int(trusted.sum()), 1), 3),
