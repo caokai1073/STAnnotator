@@ -2,6 +2,7 @@
 is checked once against its nuclei: Steps says so (check_pending) and the check, when run, clears it; a DAPI of these
 cells reads "fine", another run's DAPI (the same size, its nuclei elsewhere) is far off. Synthetic data: the cells of
 the MERFISH example as a Xenium source, nuclei drawn at their places. Runs in a temporary data folder."""
+from pathlib import Path
 import json, os, shutil, tempfile, time
 import numpy as np
 EX = os.path.join(os.path.dirname(__file__), "..", "examples", "cadinu_merfish")
@@ -135,6 +136,13 @@ try:
     # two DAPI in one output folder: told apart by their file in the image list (Image box, Discard)
     names = [x["name"] for x in importer.images("s1")]
     assert len(names) == len(set(names)) and any("ch0001_dapi" in n for n in names), names
+    # ... and two files called alike in two folders (another run's morphology_focus): by their folder too
+    twin = os.path.join(home, "run2", "ch0001_dapi.ome.tif")
+    os.makedirs(os.path.dirname(twin)); shutil.copy(own, twin)
+    importer.add_image("s1", twin, kind="DAPI", same_as="main")
+    names = [x["name"] for x in importer.images("s1")]
+    assert len(names) == len(set(names)) and any("run2/ch0001_dapi" in n for n in names), names
+    importer.remove_image("s1", next(x["id"] for x in importer.images("s1") if x["path"] == str(Path(twin).resolve())))
     ims = c.get("/api/sample/s1/he_info").json()["images"]
     assert all(x.get("path") for x in ims), ims
     # a fluorescence file of several channels made from the instrument's images (its size, elsewhere), imported as an

@@ -2071,10 +2071,15 @@ def images(sample_id, meta=None):
     names = {}
     for x in out:
         names.setdefault(x["name"], []).append(x)
-    for same in names.values():  # two images called alike (two DAPI of one output folder): told apart by their file
-        if len(same) > 1:
-            for x in same:
-                x["name"] = f"{x['name']} ({Path(x['path']).name})"
+    for same in names.values():  # two images called alike (two DAPI of one output folder): told apart by their file,
+        if len(same) > 1:        # its folder too when the files are called alike (two runs' morphology_focus_0000),
+            tags = [Path(x["path"]).name for x in same]  # else numbered
+            if len(set(tags)) < len(tags):
+                tags = [f"{Path(x['path']).parent.name}/{Path(x['path']).name}" for x in same]
+            if len(set(tags)) < len(tags):
+                tags = [f"{t}, {i + 1}" for i, t in enumerate(tags)]
+            for x, t in zip(same, tags):
+                x["name"] = f"{x['name']} ({t})"
     return out
 
 

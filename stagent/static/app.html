@@ -7280,12 +7280,13 @@ async function loadSteps() {
     const img = x.key === "registration" ? x.image : null;  // the image: none (Import), instrument (its DAPI: Add, Discard, Import an H&E), pending (Align), placed (Add, Discard, Check), error (Add, Discard, Locate / Refresh)
     const a = x.open ? ["Open", () => { showTab("data"); $("session").focus(); toast("Choose an annotation in the Annotation box", 4000); }]
       : img === "pending" ? ["Align", () => openAlignChoice()] : img === "none" ? ["Import", () => openImageImport()]
-      : img === "instrument" ? ["Check", () => checkRegistration()]  // (the full check; an H&E: Add)
+      : img === "instrument" ? ["Check", () => checkRegistration(), "The registration check: the cells against the nuclei of this DAPI over the whole tissue"]  // (the full check; an H&E: Add)
       : img === "error" ? (/Refresh/.test(x.detail || "") ? ["Refresh", () => refreshAll()]  // (still copying: read it again)
         : ["Locate…", () => openImageRelink(x.path)])  // (moved or unreadable: the same file where it is now)
       : img === "placed" && x.advise === "align" ? ["Align again", () => openAlignChoice({ why: x.reason === "older_automatic"
           ? "This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size."
-          : "The check found the cells far off their nuclei over most of the tissue." })]  // (the check: far off over most of the tissue)
+          : "The check found the cells far off their nuclei over most of the tissue." }),
+          "Align this image again, automatically or with the agent: its result shows how close the cells sit to their nuclei, and Undo puts them back where they are now"]  // (the check: far off over most of the tissue)
       : act;  // (an image still copying: read it again when complete)
     if (x.key === "priors" && x.state !== "not needed") {  // Check (the Prior window), then Accept: only then ✓
       const key = `${smp}|${x.organ || ""}`;
@@ -7331,7 +7332,7 @@ async function loadSteps() {
         cb.onclick = (e) => { e.stopPropagation(); checkRegistration(); };
         right.append(cb);
       }
-      const b = Object.assign(document.createElement("button"), { textContent: a[0], title: x.open ? "Open one of this sample's annotations (Data → Annotation)" : help });
+      const b = Object.assign(document.createElement("button"), { textContent: a[0], title: x.open ? "Open one of this sample's annotations (Data → Annotation)" : a[2] || help });
       if (x.key === r.next) b.classList.add("primary");
       if (img === "pending" && alignBusy()) { b.disabled = true; b.title = "An alignment is running: wait for it to end"; }
       if (["filter", "annotate"].includes(x.key) && (alignBusy() || ALIGN.checking)) { b.classList.add("alignwait"); b.title = alignBusy() ? "An alignment is running: wait for it to end" : "The registration check is running (about a minute): wait for it to end"; }
@@ -8794,13 +8795,16 @@ function fillSlicePicks() {
 }
 function poolText(o, names) {  // "this slice", "all slices pooled" or "selected slices pooled" (one: "selected
   // slice"), as short as the others; names: with the slices named, for a tooltip. o: a request (slices: sample ids)
-  // or a result (slices: names)
+  // or a result (slice_ids, set only for some slices, slices: their names; a result of all slices may list its
+  // slices too, e.g. Spatial's per slice)
   if (!o || o.scope !== "project") return "this slice";
-  const xs = o.slices;
+  const known = new Set((st.samples || []).map((z) => z.sample_id));
+  const xs = o.slice_ids || (Array.isArray(o.slices) && o.slices.length && o.slices.every((x) => known.has(x)) ? o.slices : null);
   if (!xs || !xs.length) return "all slices pooled";
   const short = xs.length > 1 ? "selected slices pooled" : "selected slice";
   if (!names) return short;
-  const nm = xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
+  const nm = o.slice_ids && Array.isArray(o.slices) && o.slices.length === xs.length && o.slices.every((x) => typeof x === "string") ? o.slices
+    : xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
   return `${short}: ${nm.join(", ")}`;
 }
 function anScope() { return ["project", "slices"].includes($("aScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
@@ -9826,8 +9830,9 @@ async function showDots(genes, opts, first, compare) {  // fetch the dot plot da
     const svg = dotPlotSVG(d, opts);
     box.innerHTML = svg;
     const el = box.querySelector("svg"), W = +el.getAttribute("width"), left = +el.dataset.left, top = +el.dataset.top;
-    if (W > box.clientWidth) {  // wider than the window: it scrolls sideways, the group names stay at the left
-      box.innerHTML = `<div class="dpwrap" style="display:flex;width:${W}px"><div class="dpfix" style="width:${left}px;clip-path:inset(${top - 2}px 0 0 0)">${svg}</div>`
+    if (W > box.clientWidth) {  // wider than the window: it scrolls sideways, the group names stay at the left (their
+      // column opaque to the top: the names of the genes scrolled under it do not show above the groups)
+      box.innerHTML = `<div class="dpwrap" style="display:flex;width:${W}px"><div class="dpfix" style="width:${left}px">${svg}</div>`
         + `<div style="width:${W - left}px;overflow:hidden;flex:none"><div style="margin-left:-${left}px">${svg}</div></div></div>`;
       box.querySelectorAll(".dpfix .dpgene").forEach((t) => t.classList.remove("dpgene"));
     }
