@@ -1,6 +1,7 @@
 """How much memory the app keeps after annotating: annotates a project (all slices, as Annotate does) several times
 through the app's own web interface and records the app's memory (macOS: Activity Monitor's Memory, the footprint)
-before, at the peak of and after each run, after the page opens the new annotation, and after Refresh.
+before, at the peak of and after each run, after the page opens the new annotation, after the statistics of the
+Refine window that opens then, and after Refresh.
 
 Not a pass/fail test: it prints a table to paste back and saves it as JSON. Your data is not touched: the project's
 slices are copied into a temporary data folder, which is deleted at the end.
@@ -184,6 +185,46 @@ def child(a):
         time.sleep(3)  # (the app hands memory back as the run's thread ends)
         return round(time.time() - t0)
 
+    # what the app's caches still hold (arrays, tables, by module): the rest is libraries, compiled code and the
+    # allocator's free memory (numpy arrays are not in gc.get_objects: walked from the modules)
+    import numpy as np, scipy.sparse as sp, pandas as pd
+
+    def size(o, seen, depth=0):
+        if id(o) in seen or depth > 6:
+            return 0
+        seen.add(id(o))
+        if isinstance(o, np.ndarray):
+            return o.nbytes
+        if sp.issparse(o):
+            return sum(getattr(o, k).nbytes for k in ("data", "indices", "indptr", "row", "col") if hasattr(o, k))
+        if isinstance(o, pd.DataFrame):
+            return int(o.memory_usage(deep=False).sum())
+        if isinstance(o, pd.Series):
+            return o.nbytes
+        if isinstance(o, dict):
+            return sum(size(v, seen, depth + 1) for v in list(o.values()))
+        if isinstance(o, (list, tuple, set)):
+            return sum(size(v, seen, depth + 1) for v in list(o))
+        if hasattr(o, "__dict__") and type(o).__module__.startswith("stagent"):
+            return size(vars(o), seen, depth + 1)
+        return 0
+    def held_now():
+        gc.collect()
+        seen, held = set(), {}
+        for name, mod in list(sys.modules.items()):
+            if name.startswith("stagent"):
+                for k, v in list(vars(mod).items()):
+                    if not isinstance(v, type) and not (callable(v) and not hasattr(v, "values")):
+                        n = size(v, seen)
+                        if n > 5e6:
+                            held[f"{name}.{k}"] = round(n / 2 ** 20)
+        return held
+
+    def say_held(tag, held):
+        info[f"held_by_the_app_mb_{tag}"] = held
+        print(f"  held by the app's caches {tag.replace('_', ' ')}: {sum(held.values())} MB " +
+              ", ".join(f"{k} {v} MB" for k, v in held.items()), flush=True)
+
     for i in range(1, job["runs"] + 1):
         if job.get("project"):
             jid = c.post(f"/api/project/{job['project']}/annotate", json={"markers_text": job["markers_text"]}).json()["job"]
@@ -196,18 +237,18 @@ def child(a):
         from stagent import joint
         sid = joint.latest_sessions(job["project"])[samples[0]] if job.get("project") else jid
         c.post("/api/viewer/state", json={"sample": samples[0], "session": sid})
-        review_app._session(sid)
+        review_app._session(sid).counts  # (the page reads them: colors by gene, hover)
         time.sleep(1)
         note(f"  its annotation open in the page")
+        # the Refine window that opens after annotating: its statistics (a request, not a run)
+        rf = c.post(f"/api/s/{sid}/refine/start", json={}).json()
+        time.sleep(3)
+        note("  after Refine's statistics" + (f" ({rf['error']})" if "error" in rf else ""))
+    say_held("before_Refresh", held_now())
     c.post("/api/refresh", json={"sample": samples[0]})
     time.sleep(2)
     note("after Refresh")
-    # what Python still holds (large arrays): the rest is libraries, compiled code and the allocator's free memory
-    import numpy as np
-    gc.collect()
-    held = sum(o.nbytes for o in gc.get_objects() if isinstance(o, np.ndarray) and o.nbytes > 1e6) / 2 ** 20
-    info["python_arrays_over_1mb_mb"] = round(held)
-    print(f"  arrays still held by Python (over 1 MB each): {held:.0f} MB")
+    say_held("after_Refresh", held_now())
     mem = [r["memory_mb"] for r in rows if r["step"].startswith("after annotation")]
     if len(mem) >= 3:
         per = (mem[-1] - mem[1]) / (len(mem) - 2)
