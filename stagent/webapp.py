@@ -1142,6 +1142,7 @@ async def api_refine_start(req: Request):
         if organ:
             hetissue._remember_organ(s.sample_id, organ)
         st = await asyncio.to_thread(iterate.start_round, s, organ)
+        asyncio.get_running_loop().run_in_executor(None, jobs.release_when_idle)  # (its statistics' arrays go, as after a run)
         rd = st["rounds"][-1]
         report.log_analysis("annotate", "refine", {"organ": organ, "round": rd.get("n"), "ask": bool(b.get("ask")),
                                                    "message": b.get("message")}, session=s.id, sample=s.sample_id)
@@ -2138,7 +2139,9 @@ def _slim_caches():
     """No run going: the cached cell tables keep their labels but let their matrices go (X, E: a copy of every
     slice's counts), and every annotation in memory but the one open in the page (viewer.json) lets its counts go
     (a project's run reads every slice's): the app gets back to its size before the run, as Refresh does, without
-    losing what the page shows. A later run or dot plot reads them again (seconds)."""
+    losing what the page shows. Every annotation also lets go of what its statistics computed and saved (the marker
+    step's results, read again from their files; the marker genes' detection columns): about 2 GB on 790,000 cells
+    after Refine's statistics. A later run or dot plot reads them again (seconds)."""
     keep = claudelink.viewer_state().get("session")
     with _cell_tables.lock:
         tables = list(_cell_tables.values())
@@ -2149,6 +2152,13 @@ def _slim_caches():
     for s in held:
         if getattr(s, "id", None) != keep:
             s._counts = None
+        lock = getattr(s, "_lock", None)
+        if lock is not None and lock.acquire(blocking=False):  # (not while a request computes with them)
+            try:
+                for k in ("_mres", "_det_cols"):  # (saved in base/markers_*.npz; columns taken again from the counts)
+                    s.__dict__.pop(k, None)
+            finally:
+                lock.release()
 
 
 jobs.IDLE_HOOKS.append(_slim_caches)

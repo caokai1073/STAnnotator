@@ -151,6 +151,12 @@ def _release_if_idle(done):
     config.release_memory()
 
 
+def release_when_idle():
+    """After work done outside a run (a request that computed much, e.g. Refine's statistics): the same as after a
+    run, when no run is going."""
+    _release_if_idle(None)
+
+
 def spawn(job, work):
     """Run work() in a thread as the stoppable run `job` (work reports its progress and errors itself)."""
     prev = RUNS.get(job)

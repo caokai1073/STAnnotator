@@ -63,6 +63,18 @@ try:
     assert review_app._session(sid)._counts is not None, "the open annotation lost its counts"
     print(f"after a DE run of all slices: memory {r0} -> {rss()} MB; the cell table holds no matrix, "
           f"{len(others)} annotation(s) not open hold no counts")
+    # Refine's statistics (a request, not a run): the marker step's results and the detection columns it read go
+    # when it ends, from the open annotation too (saved in files); the counts it shows stay
+    rf = c.post(f"/api/s/{sid}/refine/start", json={}).json()
+    assert "round" in rf, rf
+    so = review_app._session(sid)
+    for _ in range(50):
+        if not any(k in so.__dict__ for k in ("_mres", "_det_cols")):
+            break
+        time.sleep(0.1)
+    assert not any(k in so.__dict__ for k in ("_mres", "_det_cols", "_det_X")), [k for k in ("_mres", "_det_cols", "_det_X") if k in so.__dict__]
+    assert so._counts is not None
+    print(f"after Refine's statistics: memory {rss()} MB; the marker step's results and detection columns let go")
     # the dot plot: only its genes, the same values as X's columns
     t = tables[0]
     idx = list(range(0, len(t.genes), max(1, len(t.genes) // 40)))[:40]

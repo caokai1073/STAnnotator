@@ -20,23 +20,36 @@ MIN_CELLS = 20
 TOP = 8
 
 
-def _det(s):
-    if not hasattr(s, "_det_X"):
-        X = s.counts.tocsr()
-        s._det_X = sp.csr_matrix((np.ones(X.nnz, np.float32), X.indices, X.indptr), shape=X.shape)
-    return s._det_X
+DET_ROWS = 50_000  # cells per block when counting detections per cell type (det_by_type)
+
+
+def det_by_type(s, lab, T):
+    """Cells of each of the T types (lab: each cell's type) with each panel gene detected (a stored count), T x genes
+    (float32). Counted block by block from the counts: no 0/1 copy of the whole matrix (on 790,000 cells x 6,175
+    genes that copy took 1.1 GB and kept the counts' indices alive after they were let go)."""
+    X = s.counts.tocsr()
+    G = X.shape[1]
+    out = np.zeros(T * G, np.int64)
+    for a in range(0, X.shape[0], DET_ROWS):
+        b = min(a + DET_ROWS, X.shape[0])
+        p0, p1 = X.indptr[a], X.indptr[b]
+        rows = np.repeat(np.asarray(lab[a:b], np.int64), np.diff(X.indptr[a:b + 1]))
+        out += np.bincount(rows * G + X.indices[p0:p1], minlength=T * G)
+    return out.reshape(T, G).astype(np.float32)
 
 
 def det_columns(s, genes):
-    """Detection (0/1) of genes in every cell as a column matrix (CSC) and each gene's column in it. Taking columns of
-    the whole cells x genes matrix one marker at a time costs about 0.2 s each on 800,000 cells; the marker genes
-    are taken once and kept (per set of genes)."""
+    """Detection (0/1: a stored count) of genes in every cell as a column matrix (CSC) and each gene's column in it.
+    Taking columns of the whole cells x genes matrix one marker at a time costs about 0.2 s each on 800,000 cells;
+    the marker genes are taken once and kept (per set of genes; webapp lets them go when idle)."""
     genes = tuple(sorted({g for g in genes if g in set(s.panel)}))
     cache = s.__dict__.setdefault("_det_cols", {})
     if genes not in cache:
         gi = {g: i for i, g in enumerate(s.panel)}
         cache.clear()  # (one set kept: the marker genes of the version looked at)
-        cache[genes] = (_det(s)[:, [gi[g] for g in genes]].tocsc(), {g: k for k, g in enumerate(genes)})
+        M = s.counts.tocsr()[:, [gi[g] for g in genes]]
+        M = sp.csr_matrix((np.ones(M.nnz, np.float32), M.indices, M.indptr), shape=M.shape)
+        cache[genes] = (M.tocsc(), {g: k for k, g in enumerate(genes)})
     return cache[genes]
 
 
@@ -63,11 +76,9 @@ def check(s, version=None):
         return cache[v]
     if s.scheme["kind"] != "markers":
         raise ValueError("the marker check needs a marker-based annotation")
-    Xb = _det(s)
     lab = r["pred"]
     n, T = len(lab), len(s.types)
-    oh = sp.csr_matrix((np.ones(n, np.float32), (lab, np.arange(n))), shape=(T, n))
-    det = np.asarray((oh @ Xb).todense())                      # cells of each type with each gene detected
+    det = det_by_type(s, lab, T)                               # cells of each type with each gene detected
     nt = np.bincount(lab, minlength=T).astype(float)
     # the markers the marker step uses in this version: the list with the edits of its re-clusterings applied
     tree = s._marker_tree(r["state"].get("marker_step", {}).get("ops", [])) if s.scheme.get("kind") == "markers" \
