@@ -173,6 +173,11 @@ header #pstage, header #estage, header #nstage, header #sstage { white-space: no
 header .progress:not(.show) { display: none; }
 .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fld > span:first-child { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+/* Selected slices (Compare, Signal, Trajectory): the project's slices to pool, ticked, on a few wrapped rows */
+.slbox { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.slchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; max-width: 100%; }
+.slchip input[type=checkbox] { width: 15px; height: 15px; margin: 0; flex: none; }
+.slchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .unit { text-transform: none; letter-spacing: 0; }  /* "µm" in an upper-case label (it would read "ΜM") */
 .fld select, .fld input { width: 100%; min-width: 0; height: 32px; }
 .fld .inrow { display: flex; gap: 6px; } .fld .inrow > select { flex: 1; } .fld .inrow > button { flex: none; height: 32px; }
@@ -608,6 +613,7 @@ body.shot #shotBox:hover { opacity: 1; }
 body.shot #shotBtn { background: var(--accent); color: #fff; border-color: var(--accent); }
 body.shot header, body.shot #side, body.shot #empty, body.shot #maptop, body.shot #regpanel, body.shot #steps, body.shot #plpanel, body.shot #cellcard,
 body.shot #imgAdj, body.shot.nolegend #legend { display: none !important; }
+#osd .navigator { opacity: 1 !important; }  /* (OpenSeadragon draws it at 0.8: the map showed through) */
 body.shot .navigator { visibility: hidden; }
 body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }  /* (the chat's column, or row on a narrow window, given to the map) */
 #viewerwrap.st #maptop { right: calc(min(340px, calc(45% - 10px)) + 20px); }
@@ -797,8 +803,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="aprogress"><div class="pbar"><i id="afill"></i></div><span id="astage"></span></div></div></div>
     <div class="fld" id="aScopeWrap" hidden><span>Cells</span><select id="aScope" class="segsel" title="The cells compared">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="aScope"></div></div>
+    <div class="fld slpick" id="aSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Analysis</span><select id="aKind" class="segsel" title="What to compare">
       <option value="de" data-short="DE genes">Genes that differ between one group and the rest or another group</option>
       <option value="markers" data-short="Top genes">The top genes of every group</option>
@@ -834,8 +842,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="sprogress"><div class="pbar"><i id="sfill"></i></div><span id="sstage"></span></div></div></div>
     <div class="fld" id="sScopeWrap" hidden><span>Cells</span><select id="sScope" class="segsel" title="The cells analyzed">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="sScope"></div></div>
+    <div class="fld slpick" id="sSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Analysis</span><select id="sKind" class="segsel" title="What to find">
       <option value="run" data-short="Interactions">Ligand-receptor interactions between groups of neighboring cells</option>
       <option value="compare" data-short="Compare groups">The same in each group of a grouping (condition, slice, region, niche), side by side</option></select>
@@ -869,8 +879,10 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <div class="progress" id="tprogress"><div class="pbar"><i id="tfill"></i></div><span id="tstage"></span></div></div></div>
     <div class="fld" id="tScopeWrap" hidden><span>Cells</span><select id="tScope" class="segsel" title="The cells ordered">
       <option value="slice" data-short="This slice">This slice</option>
-      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option></select>
+      <option value="project" data-short="All slices">All slices of the project, pooled (each slice's latest annotation)</option>
+      <option value="slices" data-short="Selected slices">Some slices of the project, pooled (the ones ticked below)</option></select>
       <div class="seg" data-for="tScope"></div></div>
+    <div class="fld slpick" id="tSlices" hidden><span>Slices</span><div class="slbox"></div></div>
     <div class="fld"><span>Method</span><select id="tMethod" class="segsel" title="How the cells are ordered">
       <option value="spatial" data-short="Spatial axis">Spatial axis: each cell's place between two groups of cells in the tissue</option>
       <option value="expression" data-short="Pseudotime">Pseudotime: diffusion pseudotime on expression, from a root group</option>
@@ -1090,7 +1102,7 @@ T and NK cells: CD3E|NKG7+ EPCAM-
   </div>
 </dialog>
 <dialog id="acDlg" style="width:min(520px,95vw)">
-  <div class="dh"><b>Align the H&amp;E</b><span class="spacer"></span></div>
+  <div class="dh"><b id="acTitle">Align the H&amp;E</b><span class="spacer"></span></div>
   <div class="imbody" style="gap:10px">
     <div class="hint" id="acWhat"></div>
     <div id="acPick" hidden><label class="alrow alall"><input type="checkbox" id="acAll"><b>All samples</b></label><div id="acList"></div></div>
@@ -1644,6 +1656,7 @@ const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
 // ---------------- viewer ----------------
 const viewer = OpenSeadragon({
   id: "osd", showNavigationControl: false, showNavigator: true, navigatorPosition: "BOTTOM_RIGHT",
+  navigatorAutoFade: false,  // (the overview stays shown when the mouse leaves the map)
   maxZoomPixelRatio: 4, visibilityRatio: 0.5, imageLoaderLimit: 8, prefixUrl: "",
   gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true, flickEnabled: false },
 });
@@ -4345,12 +4358,15 @@ async function advicePrior(x) {
 }
 async function adviceRegistration(x, act) {
   if (act.mode === "align") {  // the cells are far off over most of the tissue: Align automatically, then its check window
-    if (!st.sample || !confirm(`The cells sit far off their nuclei over most of the tissue (offsets read on only ${Math.round(100 * act.read_share)}% of it), as a rotation or scale error of the whole alignment puts them. Align the image again? The app searches the placement anew and shows the result; Undo puts the cells back.`)) return;
-    const sid = st.sid, out = await autoAlign([st.sample.sample_id]);
-    if (out && out[0] && out[0].r && out[0].r.applied && st.sid === sid) {
-      try { await post(`/api/s/${sid}/advice/status`, { id: x.id, status: "done", note: "aligned again" }); } catch (e) { /* noted only */ }
-      await loadPlaus(false);
-    }
+    if (!st.sample) return;
+    const sid = st.sid;
+    openAlignChoice({ why: `The cells sit far off their nuclei over most of the tissue (offsets read on only ${Math.round(100 * act.read_share)}% of it), as a rotation or scale error of the whole alignment puts them.`,
+      after: async (out) => {
+        if (out && out[0] && out[0].r && out[0].r.applied && st.sid === sid) {
+          try { await post(`/api/s/${sid}/advice/status`, { id: x.id, status: "done", note: "aligned again" }); } catch (e) { /* noted only */ }
+          await loadPlaus(false);
+        }
+      } });
     return;
   }
   const ask = act.mode === "local"
@@ -5656,22 +5672,22 @@ async function afterPlacement(msg) {  // the sample's image or cell positions ch
   alignBar(); sampleInfo(); syncExport();  // (the Data card: "image waiting for its alignment" no more)
   if (msg) toast(msg, 6000);
 }
-async function alignWith(ids) {
+async function alignWith(ids, again) {  // again: the image is already placed (Align again)
   if (alignBusy()) { toast("An alignment is running: wait for it to end", 5000); return; }
   try {
-    const r = await post("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid });
+    const r = await post("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid, again: !!again });
     if (r.message && st.chatAvailable) { $("imDlg").close(); $("input").value = r.message; send(); }
     else if (r.claude_code) toast((ids.length > 1 ? `The agent aligns ${ids.length} samples, one after the other` : r.claude_code.reused ? "The agent is aligning the image" : "The agent is opening to align the image") +
       (st.reviewMode === "auto" ? "; each alignment is applied when done" : "; you accept each alignment in its review window"), 8000);
     else { toast("Open the agent first (Agent)", 5000); return; }
-    watchAlign(ids);
+    watchAlign(ids, again);
   } catch (e) { toast(e.message, 6000); }
 }
 // while the agent aligns: which sample it is on and at what step (its tools say so), at the bottom, until every chosen
 // sample sits on its image (or its alignment was dismissed)
 var AW = { ids: null, t0: 0, timer: null, skipped: new Set(), shown: "" };  // (var: read by alignBusy from the start)
-function watchAlign(ids) {
-  AW.ids = ids; AW.t0 = Date.now() / 1000; AW.skipped = new Set(); AW.shown = ""; AW.last = 0; alignChanged();
+function watchAlign(ids, again) {
+  AW.ids = ids; AW.again = !!again; AW.t0 = Date.now() / 1000; AW.skipped = new Set(); AW.shown = ""; AW.last = 0; alignChanged();
   clearInterval(AW.timer); AW.timer = setInterval(() => alignTick().catch(() => {}), 3000);
   setTimeout(() => alignTick().catch(() => {}), 1500);  // (after the request's own message)
 }
@@ -5680,7 +5696,9 @@ async function alignTick() {
   const [samples, act, props] = await Promise.all([api("/api/samples"), api("/api/agent/activity").catch(() => ({})), api("/api/proposals").catch(() => [])]);
   props.filter((x) => x.tool === "apply_alignment" && ["dismissed", "failed"].includes(x.status) && x.created >= AW.t0).forEach((x) => AW.skipped.add(x.sample_id));
   const name = (id) => { const x = samples.find((s) => s.sample_id === id); return x ? sampleName(x) : id; };
-  const pending = AW.ids.filter((id) => { const x = samples.find((s) => s.sample_id === id); return x && x.image_pending && !AW.skipped.has(id); });
+  // (an image already placed, Align again: done when an alignment of the agent was applied since)
+  const applied = new Set(props.filter((x) => x.tool === "apply_alignment" && x.status === "done" && x.created >= AW.t0).map((x) => x.sample_id));
+  const pending = AW.ids.filter((id) => { const x = samples.find((s) => s.sample_id === id); return x && (AW.again ? !applied.has(id) : x.image_pending) && !AW.skipped.has(id); });
   const n = AW.ids.length, done = n - pending.length;
   if (!pending.length || Date.now() / 1000 - AW.t0 > 3 * 3600) {  // all aligned (or skipped), or given up after 3 h
     clearInterval(AW.timer); AW.ids = null; alignChanged();
@@ -5690,6 +5708,16 @@ async function alignTick() {
   }
   const cur = act.kind === "align" && act.time >= AW.t0 - 5 && pending.includes(act.sample) ? act : null;
   if (cur) AW.last = Math.max(AW.last || 0, cur.time);
+  // Align again: the agent may keep the placement (no candidate better). Its alignment tools quiet for 5 min after it
+  // worked on it (they note their start and their end), with no alignment of it waiting for the user's review: the
+  // page stops waiting (an alignment it applies later still opens its review window: proposals are polled anyway)
+  const waiting = props.some((x) => x.tool === "apply_alignment" && ["open", "applying"].includes(x.status) && x.created >= AW.t0);
+  if (AW.again && AW.last && !waiting && Date.now() / 1000 - AW.last > 300) {
+    clearInterval(AW.timer); AW.ids = null; alignChanged();
+    toast("The agent has not worked on the alignment for 5 minutes and applied none: the page no longer waits (its reply in the agent says what it chose; an alignment it applies later still opens its review window)", 12000);
+    loadStepsSoon();
+    return;
+  }
   if (Date.now() / 1000 - Math.max(AW.last || 0, AW.t0) > 600) {  // the agent has not worked on it for 10 min
     clearInterval(AW.timer); AW.ids = null; alignChanged();
     toast(`Stopped following the alignment: the agent has not worked on it for 10 minutes (${done} of ${n} done)`, 8000);
@@ -5703,12 +5731,19 @@ function alignWaiting() {  // the samples whose image waits for its alignment (t
   if (st.sample && st.sample.image_pending && !waiting.some((x) => x.sample_id === st.sample.sample_id)) waiting.unshift(st.sample);
   return waiting;
 }
-function openAlignChoice() {  // Steps → Image → Align: the samples to align, automatically (the app) or with the agent
-  if (!st.sample || alignBusy()) return;
+// again: {why, after(out)}: the open sample's image is already placed (Align again: the check found its cells far off);
+// after: run with Align automatically's result
+var AC = { again: null };
+function openAlignChoice(again) {  // Steps → Image → Align: the samples to align, automatically (the app) or with the agent
+  if (!st.sample) return;
+  if (alignBusy()) { toast("An alignment is running: wait for it to end", 5000); return; }
   const agent = !!(st.desktop || st.chatAvailable);  // (the agent is reachable: the desktop app, or a chat)
-  const waiting = alignWaiting();
+  AC.again = again || null;
+  const waiting = again ? [] : alignWaiting();
   $("acPick").hidden = waiting.length <= 1;
-  $("acWhat").textContent = waiting.length > 1 ? `${waiting.length} samples have an image not aligned with their cells yet. Choose the ones to align, and how:`
+  $("acTitle").textContent = again ? "Align the image again" : "Align the H&E";
+  $("acWhat").textContent = again ? `${again.why ? again.why + " " : ""}Align the ${["H&E", "DAPI", "IF"].includes(st.sample.image_kind) ? st.sample.image_kind + " " : ""}image of ${sampleName(st.sample)} again: how? (Undo puts the cells back.)`
+    : waiting.length > 1 ? `${waiting.length} samples have an image not aligned with their cells yet. Choose the ones to align, and how:`
     : `The ${st.sample.image_pending_kind || "H&E"} image of ${sampleName(st.sample)} is not aligned with its cells yet. How should it be aligned?`;
   const box = $("acList"); box.textContent = "";
   waiting.forEach((x) => {
@@ -5737,8 +5772,12 @@ function syncAc() {
 }
 $("acAll").onchange = () => { document.querySelectorAll("#acList input").forEach((c) => (c.checked = $("acAll").checked)); syncAc(); };
 $("acCancel").onclick = () => $("acDlg").close();
-$("acAuto").onclick = () => { const ids = acChosen(); $("acDlg").close(); autoAlign(ids); };
-$("acAgent").onclick = () => { const ids = acChosen(); $("acDlg").close(); alignWith(ids); };
+$("acAuto").onclick = async () => {
+  const ids = acChosen(), again = AC.again; $("acDlg").close();
+  const out = await autoAlign(ids);
+  if (again && again.after) await again.after(out);
+};
+$("acAgent").onclick = () => { const ids = acChosen(), again = AC.again; $("acDlg").close(); alignWith(ids, !!again); };
 function openImageImport(add) {  // Steps → Image → Import (the sample has no image yet) or Add (another image of it)
   if (!st.sample) return;
   const ims = (st.he && st.he.images) || [];
@@ -5791,12 +5830,19 @@ for (const [btn, field] of [["hiImgPick", "hiImg"], ["hiRegPick", "hiReg"]])
 let hiMatchT = 0, hiMatchAsked = "";
 async function hiMatch() {
   const add = !!$("hiDlg").dataset.add, path = $("hiImg").value.trim(), sample = st.sample && st.sample.sample_id;
-  if (!add || !path || !sample) { $("hiMatchRow").hidden = true; hiMatchAsked = ""; return; }
+  if ($("hiDlg").dataset.relink || !path || !sample) { $("hiMatchRow").hidden = true; hiMatchAsked = ""; return; }
   if (path === hiMatchAsked) return;
   hiMatchAsked = path;
   let r = null;
   try { r = await api(`/api/sample/${encodeURIComponent(sample)}/images/match?${new URLSearchParams({ path })}`); } catch (e) { r = null; }
   if (path !== $("hiImg").value.trim()) return;  // (another path meanwhile)
+  if (r && r.kind && r.kind !== "H&E" && $("hiKind").value === "H&E") { $("hiKind").value = r.kind; hiDefaultReg(); }  // (a fluorescence file)
+  if (r && r.instrument) {  // the size of the instrument's images: in its pixels, placed by the cells' coordinates
+    document.querySelector("input[name=hiRegMode][value=none]").checked = true; hiRegShown();
+    $("hiMatch").textContent = `The size of the instrument's images (${r.size[0].toLocaleString()} × ${r.size[1].toLocaleString()} px): placed by the cells' coordinates, then checked against its nuclei`;
+    $("hiMatchRow").hidden = false; return;
+  }
+  if (!add) { $("hiMatchRow").hidden = true; return; }
   if (r && r.same_as && [...$("hiSame").options].some((o) => o.value === r.same_as)) {
     $("hiSame").value = r.same_as;
     document.querySelector("input[name=hiRegMode][value=same]").checked = true; hiRegShown();
@@ -7128,7 +7174,7 @@ $("rmProject").onclick = async () => {  // every slice of the project, as Remove
 $("clearAll").onclick = async () => {
   const n = st.samples.length;
   if (!n) { toast("There are no samples"); return; }
-  if (!confirm(`Remove all ${n} sample(s)?\n\nEvery sample, all its annotations, regions, priors, niches and agent chats are deleted for good, so you can import from scratch. This cannot be undone. Marker lists are kept.`)) return;
+  if (!confirm(`Remove all ${n} sample(s)?\n\nEvery sample and project, all annotations, regions, priors, niches and agent chats are deleted for good, so you can import from scratch. This cannot be undone. Marker lists are kept.`)) return;
   try {
     const r = await post("/api/samples/clear", {});
     // the agent (Claude Code) goes too: on this computer the server closed it; working on a server, the app here does
@@ -7232,12 +7278,16 @@ async function loadSteps() {
     const mk = Object.assign(document.createElement("span"), { className: "mk", textContent: STEP_MARK[x.state] || String(i + 1) });  // done ✓, else its number
     const nm = Object.assign(document.createElement("span"), { className: "nm", textContent: name });
     const right = document.createElement("span");
-    const img = x.key === "registration" ? x.image : null;  // the image: none (Import), pending (Align), placed (Add, Check), error (Refresh)
+    const img = x.key === "registration" ? x.image : null;  // the image: none (Import), instrument (its DAPI: Add, Discard, Import an H&E), pending (Align), placed (Add, Discard, Check), error (Add, Discard, Locate / Refresh)
     const a = x.open ? ["Open", () => { showTab("data"); $("session").focus(); toast("Choose an annotation in the Annotation box", 4000); }]
       : img === "pending" ? ["Align", () => openAlignChoice()] : img === "none" ? ["Import", () => openImageImport()]
+      : img === "instrument" ? ["Check", () => checkRegistration(), "The registration check: the cells against the nuclei of this DAPI over the whole tissue"]  // (the full check; an H&E: Add)
       : img === "error" ? (/Refresh/.test(x.detail || "") ? ["Refresh", () => refreshAll()]  // (still copying: read it again)
         : ["Locate…", () => openImageRelink(x.path)])  // (moved or unreadable: the same file where it is now)
-      : img === "placed" && x.advise === "align" ? ["Align again", () => autoAlign([smp])]  // (the check: far off over most of the tissue)
+      : img === "placed" && x.advise === "align" ? ["Align again", () => openAlignChoice({ why: x.reason === "older_automatic"
+          ? "This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size."
+          : "The check found the cells far off their nuclei over most of the tissue." }),
+          "Align this image again, automatically or with the agent: its result shows how close the cells sit to their nuclei, and Undo puts them back where they are now"]  // (the check: far off over most of the tissue)
       : act;  // (an image still copying: read it again when complete)
     if (x.key === "priors" && x.state !== "not needed") {  // Check (the Prior window), then Accept: only then ✓
       const key = `${smp}|${x.organ || ""}`;
@@ -7265,19 +7315,25 @@ async function loadSteps() {
       };
       right.append(...(x.state === "done" ? [chk] : [chk, acc]));  // (accepted: Check to look again)
     } else if (a && (["todo", "optional", "skipped"].includes(x.state) || img)) {  // (the H&E: Check also once done)
-      const pre = !x.open && (x.key !== "registration" || img === "placed" || img === "error") && STEP_PRE[x.key]
+      const pre = !x.open && (x.key !== "registration" || ["placed", "error", "instrument"].includes(img)) && STEP_PRE[x.key]
         || (img === "pending" && !x.open && ["Discard", "Forget this image waiting for its alignment (the file stays where it is); the cells stay where they are", discardPending]);
       if (pre) {
         const pb = Object.assign(document.createElement("button"), { textContent: pre[0], title: pre[1] });
         pb.onclick = (e) => { e.stopPropagation(); pre[2](); };
         right.append(pb);
       }
-      if (x.key === "registration" && (img === "placed" || img === "error") && !x.open) {  // Discard: take images out (beside Add)
+      if (x.key === "registration" && ["placed", "error", "instrument"].includes(img) && !x.open) {  // Discard: take images out (beside Add)
         const db = Object.assign(document.createElement("button"), { textContent: "Discard", title: "Take images out of this sample (the H&E, the DAPI, a stain…): their files stay where they are" });
         db.onclick = (e) => { e.stopPropagation(); openImageDiscard(); };
         right.append(db);
       }
-      const b = Object.assign(document.createElement("button"), { textContent: a[0], title: x.open ? "Open one of this sample's annotations (Data → Annotation)" : help });
+      if (x.key === "registration" && img === "placed" && x.advise === "align" && !x.open) {  // Align again is the main
+        // one; Check too: its window offers the local registration on this placement instead
+        const cb = Object.assign(document.createElement("button"), { textContent: "Check", title: "The registration check: the cells against the nuclei over the whole tissue; its window offers aligning again or the local registration" });
+        cb.onclick = (e) => { e.stopPropagation(); checkRegistration(); };
+        right.append(cb);
+      }
+      const b = Object.assign(document.createElement("button"), { textContent: a[0], title: x.open ? "Open one of this sample's annotations (Data → Annotation)" : a[2] || help });
       if (x.key === r.next) b.classList.add("primary");
       if (img === "pending" && alignBusy()) { b.disabled = true; b.title = "An alignment is running: wait for it to end"; }
       if (["filter", "annotate"].includes(x.key) && (alignBusy() || ALIGN.checking)) { b.classList.add("alignwait"); b.title = alignBusy() ? "An alignment is running: wait for it to end" : "The registration check is running (about a minute): wait for it to end"; }
@@ -7326,7 +7382,7 @@ async function loadSteps() {
     const k = `instCheck:${smp}:${st.he ? st.he.rev : ""}`;
     if (!(st.instChecked || (st.instChecked = new Set())).has(k)) {
       st.instChecked.add(k);
-      checkRegistration("The cells were put on the instrument's image by their coordinates, not measured on it.", [], { quiet: true }).catch(() => {});
+      quickCheck(smp).catch(() => {});  // (seconds; Steps → Image → Check runs the full check)
       return;
     }
   }
@@ -7536,9 +7592,29 @@ function regDialog(sample, title, figure, text, buttons) {  // the registration 
   });
   if (!$("rgDlg").open) $("rgDlg").showModal();
 }
+async function quickCheck(sample) {  // the image the cells were just put on by their coordinates: is it theirs? (seconds)
+  const name = sampleName(st.sample);
+  toast(`Quick check of ${name}'s image: the cells against its nuclei in 20 windows…`, 60000);
+  let r;
+  try { r = await post(`/api/sample/${encodeURIComponent(sample)}/registration/quick`, {}); }
+  catch (e) { toast(`Quick check of ${name}'s image failed: ${e.message}`, 8000); return; }
+  loadStepsSoon();
+  if (r.verdict === "fine") toast(`Quick check: the cells sit on the nuclei of ${name}'s image (${r.n_windows} windows, median ${r.median_um} µm). Steps → Image → Check runs the full check.`, 8000);
+  else if (r.verdict === "off") toast(`Quick check: the cells sit off the nuclei of this image (read in ${Math.round(100 * (r.read_share || 0))}% of ${r.n_windows} windows): it is probably not their image (another run's DAPI, the wrong file). Steps → Image → Check runs the full check; or choose the right image.`, 15000);
+  else toast(`Quick check of ${name}'s image: not clear (${r.n_windows} windows). Steps → Image → Check runs the full check.`, 10000);
+}
+function offText(r) {  // the windows off: "12 of 400 windows read" and, apart, those shifted further (not among the read)
+  const read = r.windows_off_read != null ? r.windows_off_read : r.windows_off, far = r.windows_shifted_far || 0;
+  return `${read} of ${r.trusted_windows} windows read` + (far ? `, and ${far} more shifted further` : "");
+}
 async function checkRegistration(note = "", more = [], opts = {}) {  // the cells against the nuclei over the whole tissue, by the app (no agent);
   // note: a sentence before its own (e.g. the automatic alignment's); more: buttons before its own (e.g. Undo)
   if (!st.sample || !st.sid) return;
+  if (ALIGN.checking === st.sample.sample_id && !note && !(more && more.length)) {  // (a plain Check while one started
+    // by itself runs, e.g. when the sample opened: its window comes; a check with its own note or Undo goes ahead)
+    toast("The registration check of this sample is running: its window opens when it ends", 5000);
+    return;
+  }
   ALIGN.own++;  // (not taken for a check started elsewhere)
   try { return await checkRegistrationRun(note, more, opts); } finally { ALIGN.own--; }
 }
@@ -7564,6 +7640,11 @@ async function checkRegistrationShow(sample, note, more, opts) {
   }
   loadStepsSoon();
   if (j.error || !j.result) { toast(`${who} failed: ${j.error || "no result"}`, 10000); return; }
+  if (!st.sample || st.sample.sample_id !== sample) {  // another sample opened meanwhile: its window would act on that one
+    const other = (st.samples || []).find((x) => x.sample_id === sample);
+    toast(`The registration check of ${other ? sampleName(other) : sample} is done: open it, then Steps → Image → Check shows the result`, 12000);
+    return;
+  }
   const r = j.result, name = sampleName(st.sample), close = ["Close", true, async () => $("rgDlg").close()];
   const regDialog = (smp, title, fig, text, buttons) => window.regDialog(smp, title, fig, note ? `${note} ${text}` : text, [...more, ...buttons]);
   toast("", 1);
@@ -7572,30 +7653,57 @@ async function checkRegistrationShow(sample, note, more, opts) {
   // can all sit on their nuclei: the verdict is then "fine")
   if (r.new_alignment && opts.quiet)  // the instrument's image by coordinates, and the cells are not on its nuclei
     return regDialog(sample, title, r.figure, `The cells sit far off the nuclei of this image over most of the tissue (the offset could be read on only ${Math.round(100 * r.read_share)}% of it): it is probably not these cells' image (another run's DAPI, or the wrong file). Choose the right image (Steps → Image), or align this one to the cells.`,
-      [["Close", false, async () => $("rgDlg").close()], ["Align it", true, async () => { $("rgDlg").close(); await autoAlign([sample]); }]]);
+      [["Close", false, async () => $("rgDlg").close()], ["Align it", true, async () => { $("rgDlg").close(); openAlignChoice({ why: "The cells sit far off the nuclei of this image." }); }]]);
+  if (r.same_as_automatic && r.local_done) {  // ... and the local registration was done: another round where it still
+    // brings windows onto their nuclei (each round starts from where the last one left the cells), else the agent.
+    // Worth a round: at least 2 windows back and 5% of those off (rounds that fix one window at a time would not end)
+    const back = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off : 0;
+    const more = back >= 2 && back >= 0.05 * r.windows_off;
+    return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue, after the local registration: much of it still sits far from its nuclei (a distorted or folded section, or a wrong placement). This placement is the one Align automatically finds on this image (aligning again gives the same).` +
+      (more ? ` Another round of the local registration starts from where the last one left the cells (off their nuclei: ${offText(r)}; about ${r.after_windows_off} of the windows read after).` : "") +
+      (st.desktop || st.chatAvailable ? ` ${more ? "Or align" : "Align"} it with the agent, which compares the candidate placements by eye, or give a registration file.`
+        : ` ${more ? "Or give" : "Give"} a registration file.`),
+      [["Close", false, async () => $("rgDlg").close()],
+       ...(more ? [["Local registration again", !(st.desktop || st.chatAvailable), async () => { $("rgDlg").close(); await localRegistration(sample); }]] : []),
+       ...(st.desktop || st.chatAvailable ? [["Align with Agent", true, async () => { $("rgDlg").close(); await alignWith([sample], true); }]] : [])]);
+  }
+  if (r.same_as_automatic)  // far off over most of the tissue, but Align automatically's own placement: again = the same
+    return regDialog(sample, title, r.figure, `The offset could be read on only ${Math.round(100 * (r.read_share || 0))}% of the tissue: much of it sits far from its nuclei, as in a distorted or folded section. This placement is already the one Align automatically finds on this image (aligning again gives the same), so the local registration comes first: it moves the cells onto their nuclei where it reads them, large shifts too. If it cannot, align the image with the agent or give a registration file.`,
+      [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
+  if (r.older_automatic && r.verdict !== "fine" && !r.new_alignment)  // aligned automatically by an earlier version
+    return regDialog(sample, title, r.figure, `The cells sit off their nuclei in places (${offText(r)}, up to ${r.max_offset_um} µm). This image was aligned automatically by an earlier version of the app; Align automatically now also fits the image's pixel size, so aligning it again may put the cells on their nuclei better than moving them locally. Align again shows its result (Undo puts the cells back); or do the local registration on this placement.`,
+      [["Close", false, async () => $("rgDlg").close()], ["Do local registration", false, async () => { $("rgDlg").close(); await localRegistration(sample); }],
+       ["Align again", true, async () => { $("rgDlg").close(); openAlignChoice({ why: "This image was aligned automatically by an earlier version." }); }]]);
   if (r.verdict === "fine" && opts.quiet) { toast(`${name}: the cells sit on the nuclei of the instrument's image (median offset ${r.median_offset_um} µm)`, 6000); return; }
   if (r.new_alignment)
-    return regDialog(sample, title, r.figure, `The cells sit far off their nuclei over most of the tissue: the offset could be read on only ${Math.round(100 * r.read_share)}% of it, as a rotation or scale error of the whole alignment leaves them. The local registration cannot fix this. Align the image again: the app searches the placement anew and shows the result (Undo puts the cells back).`,
-      [["Close", false, async () => $("rgDlg").close()], ["Align again", true, async () => { $("rgDlg").close(); await autoAlign([sample]); }]]);
+    return regDialog(sample, title, r.figure, `The cells sit far off their nuclei over most of the tissue: the offset could be read on only ${Math.round(100 * r.read_share)}% of it, as a rotation or scale error of the whole alignment leaves them. The local registration cannot fix this. Align the image again, automatically or with the agent (Undo puts the cells back).`,
+      [["Close", false, async () => $("rgDlg").close()], ["Align again", true, async () => { $("rgDlg").close(); openAlignChoice({ why: "The cells sit far off their nuclei over most of the tissue." }); }]]);
   if (r.verdict === "fine")
     return regDialog(sample, title, r.figure, `The cells sit on their nuclei everywhere (median offset ${r.median_offset_um} µm).`, [close]);
   // too little to correct: few windows off and none far (the alignment check's rule), or the correction would not bring
   // any window back onto its nuclei. Not the whole-tissue median: a shift in one place hardly moves it. (A server
   // without windows_off: the median, as before.)
+  // (windows brought back: windows_off counts the large shifts' and the middle pass's too, which after_windows_off,
+  // measured on the windows read, leaves out)
   const helps = r.windows_off != null && r.after_windows_off != null ? r.windows_off - r.after_windows_off : null;
   // (the alignment check's rule: 5% of the windows in areas of 2 or more neighboring windows off, or a large shift;
   // a server without share_in_areas: any window off, or one 10 µm off)
   const little = helps == null ? r.after_median_um != null && r.median_offset_um - r.after_median_um < 1
     : helps <= 0 || (r.share_in_areas != null ? r.share_in_areas < (r.local_share || 0.05) && !r.large_shift
       : r.share_off < (r.local_share || 0.05) && (r.max_offset_um || 0) < 10);
-  if (r.median_offset_um != null && r.median_offset_um <= 3 && little)
-    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off, too little to correct.`, [close]);
+  // where no offset could be read (few nuclei on the image, torn or folded tissue) nothing moves the cells: said
+  const unreadNote = r.read_share != null && r.read_share < 0.6 ? ` The offset could not be read on ${Math.round(100 * (1 - r.read_share))}% of the tissue (grey on the map), mostly where the image shows few nuclei (loose tissue), sometimes torn or folded tissue: the local registration leaves the cells there. If they look off on the map, a torn piece can be outlined as a region and fitted by the agent.` : "";
+  if (r.median_offset_um != null && r.median_offset_um <= 3 && little)  // (scattered windows the correction would still
+    // bring back, 2 or more: the user may correct them anyway)
+    return regDialog(sample, title, r.figure, `The cells sit on their nuclei (median offset ${r.median_offset_um} µm); ${r.n_areas} small area(s) are a little off (${offText(r)}, up to ${r.max_offset_um} µm), too little to need a correction.` +
+      (helps != null && helps >= 2 ? ` Correct them anyway moves the cells onto their nuclei there (windows off: about ${r.after_windows_off} after).` : "") + unreadNote,
+      [...(helps != null && helps >= 2 ? [["Correct them anyway", false, async () => { $("rgDlg").close(); await localRegistration(sample); }]] : []), close]);
   if ((r.after_median_um != null && r.after_median_um > 10) || (helps != null && helps <= 0))  // the correction would not bring them onto their nuclei
     return regDialog(sample, title, r.figure, `The cells sit off their nuclei (median ${r.median_offset_um} µm) and a local correction would not bring them back: align the image again (Steps → Image → Align, or a registration file).`, [close]);
   const what = r.verdict === "global" ? "The whole tissue is slightly off its nuclei" : `${r.n_areas} area(s) sit off their nuclei`;
-  const gain = helps != null && r.trusted_windows ? `windows off their nuclei: ${r.windows_off} of ${r.trusted_windows}, about ${r.after_windows_off} after`
+  const gain = helps != null && r.trusted_windows ? `off their nuclei: ${offText(r)}; about ${r.after_windows_off} of the windows read after`
     : `the median offset goes from ${r.median_offset_um} to about ${r.after_median_um} µm`;
-  regDialog(sample, title, r.figure, `${what} (up to ${r.max_offset_um} µm). The local registration moves the cells onto their nuclei there (up to ${r.moves_um_max} µm; ${gain}); regions keep their cells. You see the result before you accept it.`,
+  regDialog(sample, title, r.figure, `${what} (up to ${r.max_offset_um} µm). The local registration moves the cells onto their nuclei there (up to ${r.moves_um_max} µm; ${gain}); regions keep their cells. You see the result before you accept it.` + unreadNote,
     [["Close", false, async () => $("rgDlg").close()], ["Do local registration", true, async () => { $("rgDlg").close(); await localRegistration(sample); }]]);
 }
 async function localRegistration(sample, kept) {  // the local correction measured, checked and applied; true when applied.
@@ -7624,14 +7732,24 @@ async function localRegistrationRun(sample, kept) {
       return true;
     }
     toast("", 1);
+    // where no offset could be read (few nuclei, torn or folded tissue) the cells stayed: said, with what can move them
+    const unread = r.after_read_share != null ? 1 - r.after_read_share : 0;
+    const big = r.after_large_shift_windows || 0;  // (shifts of 20-100 µm the 600 µm windows still find)
+    const again = (r.after_share_off || 0) >= 0.02 || big > 0 || unread >= 0.4;  // another round may help: Check offers it when it does
     regDialog(sample, `${who}: the result`, r.figure,
-      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows still off. Accept keeps it; Undo puts the cells back where they were before.`,
+      `The cells moved onto their nuclei where the tissue shifted (up to ${r.moved_um_max} µm). Measured again: median offset ${r.after_median_um} µm, ${Math.round(100 * (r.after_share_off || 0))}% of the windows read still off` +
+      (big ? `, and ${big} larger area${big > 1 ? "s" : ""} still shifted (up to ${r.after_large_shift_um} µm): another round reaches ${big > 1 ? "them" : "it"} from where the cells are now.` : ".") +
+      (unread >= 0.4 ? ` The offset could not be read on ${Math.round(100 * unread)}% of the tissue, mostly where the image shows few nuclei (loose tissue), sometimes torn or folded tissue: the cells there stay where they were. If they look off on the map, a torn piece can be outlined as a region and fitted by the agent.` : "") +
+      ` Accept keeps it; Undo puts the cells back where they were before.` +
+      (again ? ` Accept and check again measures the tissue anew: another round starts from where this one left the cells.` : ""),
       [["Undo", false, async () => {
         await post(`/api/sample/${encodeURIComponent(sample)}/registration/local/undo`, {});
         $("rgDlg").close();
         if (st.sample && st.sample.sample_id === sample) await afterPlacement();
         loadStepsSoon(); toast("The local registration was undone: the cells are back where they were", 6000);
-      }], ["Accept", true, async () => { $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); }]]);
+      }], ...(again && st.sample && st.sample.sample_id === sample && st.sid ? [["Accept and check again", false, async () => {
+        $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); await checkRegistration();
+      }]] : []), ["Accept", true, async () => { $("rgDlg").close(); toast("Local registration kept", 3000); if (kept) await kept(); }]]);
     return true;
   }
 }
@@ -8640,7 +8758,57 @@ const AN_N = { de: [5, 60], deseq2: [5, 60], deall: [1, 30], markers: [1, 15], r
 const AN_LABEL = { "cell type": "cell type", leiden: "Leiden cluster", selection: "UMAP selection" };
 const anLabel = (g) => AN_LABEL[g] || g;
 const AN_LEGEND = { "cell type": "type", lineage: "lineage", niche: "niche", leiden: "leiden", region: "region" };
-function anScope() { return $("aScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+// Selected slices (Compare, Signal, Trajectory: Cells): some of the project's slices, pooled as All slices are. One
+// choice for the three panes, kept per project in this browser; all slices until the user unticks some
+const SLICE_PICKS = { aScope: ["aSlices", () => loadAnOptions(true)], sScope: ["sSlices", () => loadSigOptions(true)],
+                      tScope: ["tSlices", () => loadTrajOptions(true)] };
+function pickedSlices() {
+  const pr = st.sample && projectOf(st.sample.sample_id);  // (the project: {project_id, samples, slices})
+  if (!pr) return [];
+  const pid = pr.project_id, all = pr.samples.slice();
+  let v = null;
+  try { v = JSON.parse(load(`pickSlices:${pid}`) || "null"); } catch (e) { v = null; }
+  const got = Array.isArray(v) ? all.filter((x) => v.includes(x)) : [];
+  return got.length ? got : all.slice();
+}
+const slicesOf = (sel) => ($(sel).value === "slices" && st.sample && projectOf(st.sample.sample_id) ? pickedSlices() : null);
+function fillSlicePicks() {
+  const pr = st.sample && projectOf(st.sample.sample_id), pid = pr && pr.project_id, all = pr ? pr.samples.slice() : [], chosen = new Set(pickedSlices());
+  for (const [sel, [boxId, reload]] of Object.entries(SLICE_PICKS)) {
+    const wrap = $(boxId), box = wrap.querySelector(".slbox");
+    wrap.hidden = !pid || $(sel).value !== "slices";
+    if (wrap.hidden) continue;
+    box.textContent = "";
+    all.forEach((sid) => {
+      const x = (st.samples || []).find((y) => y.sample_id === sid), name = x ? sampleName(x) : sid;
+      const cb = Object.assign(document.createElement("input"), { type: "checkbox", value: sid, checked: chosen.has(sid) });
+      cb.onchange = () => {
+        const now = [...box.querySelectorAll("input")].filter((c) => c.checked).map((c) => c.value);
+        if (!now.length) { cb.checked = true; toast("Keep at least one slice", 3000); return; }
+        store(`pickSlices:${pid}`, JSON.stringify(now));
+        fillSlicePicks(); reload();
+      };
+      const lab = Object.assign(document.createElement("label"), { className: "slchip", title: name });
+      lab.append(cb, Object.assign(document.createElement("span"), { textContent: name }));
+      box.append(lab);
+    });
+  }
+}
+function poolText(o, names) {  // "this slice", "all slices pooled" or "selected slices pooled" (one: "selected
+  // slice"), as short as the others; names: with the slices named, for a tooltip. o: a request (slices: sample ids)
+  // or a result (slice_ids, set only for some slices, slices: their names; a result of all slices may list its
+  // slices too, e.g. Spatial's per slice)
+  if (!o || o.scope !== "project") return "this slice";
+  const known = new Set((st.samples || []).map((z) => z.sample_id));
+  const xs = o.slice_ids || (Array.isArray(o.slices) && o.slices.length && o.slices.every((x) => known.has(x)) ? o.slices : null);
+  if (!xs || !xs.length) return "all slices pooled";
+  const short = xs.length > 1 ? "selected slices pooled" : "selected slice";
+  if (!names) return short;
+  const nm = o.slice_ids && Array.isArray(o.slices) && o.slices.length === xs.length && o.slices.every((x) => typeof x === "string") ? o.slices
+    : xs.map((x) => { const y = (st.samples || []).find((z) => z.sample_id === x); return y ? sampleName(y) : x; });
+  return `${short}: ${nm.join(", ")}`;
+}
+function anScope() { return ["project", "slices"].includes($("aScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 function anSelection(scope = anScope()) {  // the cells selected in the UMAP window, {sample_id: rows}
   const rows = (sel) => { const r = []; for (let i = 0; i < sel.length; i++) if (sel[i]) r.push(i); return r; };
   if (scope === "project" && EM.selAll && EM.offsets) {
@@ -8660,7 +8828,7 @@ function anRefresh() {  // the Compare and Signaling tabs follow the open annota
   const np = document.querySelector('header .pane[data-pane="niches"]');  // Niche -> Co-localization's groupings
   if (np && np.classList.contains("on")) setTimeout(() => loadCoOptions(), 0);
 }
-const anBody = () => ({ session: st.sid, version: st.version, scope: anScope(), selection: anSelection(), sessions: projectSessions() });
+const anBody = () => ({ session: st.sid, version: st.version, scope: anScope(), selection: anSelection(), sessions: projectSessions(), slices: slicesOf("aScope") });
 function fillSelect(id, items, keep, first) {  // items: [value, label]; keeps the chosen value when it is still there
   const sel = $(id), cur = keep !== undefined ? keep : sel.value; sel.textContent = "";
   (first ? [first, ...items] : items).forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.append(o); });
@@ -8668,10 +8836,10 @@ function fillSelect(id, items, keep, first) {  // items: [value, label]; keeps t
 }
 async function loadAnOptions(force) {  // the groupings of the open annotation (or of the project's slices)
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("aScopeWrap").hidden = !p;
+  $("aScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid) { $("aninfo").textContent = "Open or make an annotation first"; $("aRun").disabled = true; AN.key = ""; return; }
   const sel = anSelection();
-  const key = [st.sid, st.version, anScope(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
+  const key = [st.sid, st.version, anScope(), (slicesOf("aScope") || []).join(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
   if (!force && key === AN.key) return;
   AN.key = key; $("aRun").disabled = true; $("aninfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", anBody()); if (key !== AN.key) return; AN.opts = o; }
@@ -8684,8 +8852,12 @@ async function loadAnOptions(force) {  // the groupings of the open annotation (
   pick("aCols", ["cell type", "lineage"], Object.keys(g));
   fillSelect("aWBy", items(many), undefined, ["", "all cells"]);
   anGroups(); anWithin(); anReplicates();
-  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => `no ${anLabel(k)} in ${s.length} slice(s)`);
-  $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, anScope() === "project" ? "all slices pooled" : "this slice",
+  // (missing: the slices without it, or one reason, e.g. niches not from one run of these slices together)
+  const why = (s) => s.length === 1 && / /.test(s[0]);  // (a reason: shown short, in full in the tooltip)
+  const miss = Object.entries(AN.opts.missing || {}).map(([k, s]) => (why(s) ? `${anLabel(k)} not from one run`
+    : `no ${anLabel(k)} in ${s.length} slice${s.length > 1 ? "s" : ""}`));
+  $("aninfo").title = Object.entries(AN.opts.missing || {}).filter(([, s]) => why(s)).map(([k, s]) => `${anLabel(k)}: ${s[0]}`).join("\n");
+  $("aninfo").textContent = [`${AN.opts.n_cells.toLocaleString()} cells`, poolText(anScope() === "project" ? { scope: "project", slices: slicesOf("aScope") } : null),
     sel ? "UMAP selection available" : null, ...miss].filter(Boolean).join(" · ");
   $("aRun").disabled = !many.length;
 }
@@ -8712,7 +8884,7 @@ function anWithin() {
 function syncAnKind() {
   const k = $("aKind").value;
   document.querySelectorAll("[data-pane=compare] .an-de").forEach((e) => (e.hidden = k !== "de" && k !== "deseq2" && !(k === "markers" && e.classList.contains("an-mk"))));
-  document.querySelectorAll("[data-pane=compare] .an-ds").forEach((e) => (e.hidden = k !== "deseq2" && !(k === "composition" && $("aScope").value === "project")));
+  document.querySelectorAll("[data-pane=compare] .an-ds").forEach((e) => (e.hidden = k !== "deseq2" && !(k === "composition" && anScope() === "project")));
   if (AN.opts) anGroups();
   document.querySelectorAll("[data-pane=compare] .an-cp").forEach((e) => (e.hidden = k !== "composition"));
   document.querySelectorAll("[data-pane=compare] .an-sv").forEach((e) => (e.hidden = k !== "spatial"));
@@ -8732,7 +8904,7 @@ function syncAnKind() {
   }[k];
 }
 $("aKind").onchange = () => { syncAnKind(); syncLast(); };
-$("aScope").onchange = () => { loadAnOptions(true); syncAnKind(); };
+$("aScope").onchange = () => { fillSlicePicks(); loadAnOptions(true); syncAnKind(); };
 $("aBy").onchange = anGroups;
 $("aGroup").onchange = () => { const r = $("aRef").value; anGroups(); if ([...$("aRef").options].some((o) => o.value === r)) $("aRef").value = r; };
 $("aWBy").onchange = anWithin;
@@ -8775,6 +8947,7 @@ function ranElsewhere(b, bar) {
   return true;
 }
 async function loadResults(sid) {  // the last result of each analysis, kept with the annotation
+  if (!sid) return;  // (no annotation open, e.g. a project chosen: nothing to ask)
   const r = await api(`/api/s/${sid}/results`);
   if (sid !== st.sid) return;
   AN.by = {};
@@ -8849,7 +9022,8 @@ async function showAnalysis() {
     return;
   }
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
-  const where = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`].filter(Boolean).join(" · ");
+  const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
+  $("anSub").title = poolText(r, true);  // (the slices named; a result before set it to its own)
   $("anBody").textContent = ""; $("anLegend").textContent = ""; $("anNote").textContent = r.note || "";
   $("anAsk").hidden = !(st.desktop || st.chatAvailable);
   if (q.kind === "spatial") {
@@ -9089,7 +9263,8 @@ async function showAnalysis() {
 function showColoc(r) {  // the groups x groups matrix (z, or observed / expected) and the strongest pairs
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
   $("anTitle").textContent = `Co-localization of ${anLabel(r.by)} within ${r.radius_um} µm`;
-  $("anSub").textContent = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`,
+  $("anSub").title = poolText(r, true);
+  $("anSub").textContent = [poolText(r), within && `only ${within}`,
     `${Object.values(r.n_cells).reduce((a, b) => a + b, 0).toLocaleString()} cells`, `${r.n_pairs.toLocaleString()} neighbor pairs`,
     `${r.n_perm} shuffles`].filter(Boolean).join(" · ");
   const view = AN.view || "z";
@@ -9143,13 +9318,13 @@ $("anAsk").onclick = async () => {
 syncAnKind();
 // ---------------- Trajectory: spatial axes and pseudotime (trajectory.py) ----------------
 const TR = { key: "", opts: null };
-function trScope() { return $("tScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
-const trBody = () => ({ session: st.sid, version: st.version, scope: trScope(), selection: anSelection(trScope()), sessions: projectSessions() });
+function trScope() { return ["project", "slices"].includes($("tScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+const trBody = () => ({ session: st.sid, version: st.version, scope: trScope(), selection: anSelection(trScope()), sessions: projectSessions(), slices: slicesOf("tScope") });
 async function loadTrajOptions(force) {
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("tScopeWrap").hidden = !p;
+  $("tScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid || st.placeholder) { $("tinfo").textContent = "Open or make an annotation first"; $("tRun").disabled = true; TR.key = ""; return; }
-  const key = [st.sid, st.version, trScope(), groupingsSig()].join("|");
+  const key = [st.sid, st.version, trScope(), (slicesOf("tScope") || []).join(), groupingsSig()].join("|");
   if (!force && key === TR.key) return;
   TR.key = key; $("tRun").disabled = true; $("tinfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", trBody()); if (key !== TR.key) return; TR.opts = o; }
@@ -9162,7 +9337,7 @@ async function loadTrajOptions(force) {
   pick("tRootBy", ["cell type"], items); pick("tBy", ["cell type"], items.filter(([k]) => g[k].length > 1));
   fillSelect("tWBy", items.filter(([k]) => g[k].length > 1), undefined, ["", "all cells"]);
   trValues();
-  $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, trScope() === "project" ? "all slices pooled" : "this slice",
+  $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, poolText(trScope() === "project" ? { scope: "project", slices: slicesOf("tScope") } : null),
     trLastText()].filter(Boolean).join(" · ");
   $("tRun").disabled = !!TR.running;  // one trajectory at a time, whatever its method
 }
@@ -9184,9 +9359,9 @@ function syncTrMethod() {
 }
 $("tMethod").onchange = () => {
   syncTrMethod(); syncLast();
-  if (TR.opts) $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, trScope() === "project" ? "all slices pooled" : "this slice", trLastText()].filter(Boolean).join(" · ");
+  if (TR.opts) $("tinfo").textContent = [`${TR.opts.n_cells.toLocaleString()} cells`, poolText(trScope() === "project" ? { scope: "project", slices: slicesOf("tScope") } : null), trLastText()].filter(Boolean).join(" · ");
 }; syncTrMethod();
-$("tScope").onchange = () => loadTrajOptions(true);
+$("tScope").onchange = () => { fillSlicePicks(); loadTrajOptions(true); };
 ["tFromBy", "tToBy", "tRootBy", "tWBy"].forEach((id) => ($(id).onchange = trValues));
 $("tAlpha").oninput = () => ($("tAlphaVal").textContent = (+$("tAlpha").value).toFixed(2));
 document.querySelector('#tabs .tab[data-tab="traj"]').addEventListener("click", () => loadTrajOptions());
@@ -9277,7 +9452,8 @@ async function showTrajectory(r, q) {
   $("anTitle").hidden = false; $("anTitle").textContent = r.label;
   const how = r.method === "spatial" ? (r.axis.end ? "position between the two groups (0 to 1)" : "distance in the tissue")
     : `diffusion pseudotime${r.method === "mixed" ? `, weight of space ${r.alpha}` : ""}` + (r.n_graph_cells < r.n_on_trajectory ? ` (graph of ${r.n_graph_cells.toLocaleString()} sampled cells)` : "");
-  $("anSub").textContent = [q.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`,
+  $("anSub").title = poolText(q, true);
+  $("anSub").textContent = [poolText(q), within && `only ${within}`,
     `${r.n_on_trajectory.toLocaleString()} cells ordered`, how].filter(Boolean).join(" · ");
   $("anNote").textContent = r.note || ""; $("anLegend").textContent = ""; $("anBody").textContent = "";
   const view = AN.view || "heat";
@@ -9315,15 +9491,15 @@ async function showTrajectory(r, q) {
 const SG = { key: "", opts: null };
 const lrTitle = (m) => { const [l, r, side] = m.slice(3).split("~");
   return `${l.replace(/_/g, "+")} → ${r.replace(/_/g, "+")}` + (side === "both" ? "" : `: ${side === "sender" ? "sending" : "receiving"} cells`); };
-function sgScope() { return $("sScope").value === "project" && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
+function sgScope() { return ["project", "slices"].includes($("sScope").value) && st.sample && projectOf(st.sample.sample_id) ? "project" : "slice"; }
 const sgSelection = () => anSelection(sgScope());
-const sgBody = () => ({ session: st.sid, version: st.version, scope: sgScope(), selection: sgSelection(), sessions: projectSessions() });
+const sgBody = () => ({ session: st.sid, version: st.version, scope: sgScope(), selection: sgSelection(), sessions: projectSessions(), slices: slicesOf("sScope") });
 async function loadSigOptions(force) {
   const p = st.sample && projectOf(st.sample.sample_id);
-  $("sScopeWrap").hidden = !p;
+  $("sScopeWrap").hidden = !p; fillSlicePicks();
   if (!st.sid) { $("sinfo").textContent = "Open or make an annotation first"; $("sRun").disabled = true; SG.key = ""; return; }
   const sel = sgSelection();
-  const key = [st.sid, st.version, sgScope(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
+  const key = [st.sid, st.version, sgScope(), (slicesOf("sScope") || []).join(), sel ? Object.entries(sel).map(([s, r]) => `${s}:${r.length}`).join() : "", groupingsSig()].join("|");
   if (!force && key === SG.key) return;
   SG.key = key; $("sRun").disabled = true; $("sinfo").textContent = "Loading the groupings…";
   try { const o = await post("/api/analysis/options", sgBody()); if (key !== SG.key) return; SG.opts = o; }
@@ -9334,7 +9510,7 @@ async function loadSigOptions(force) {
   const splits = many.filter((k) => k !== "cell type" && k !== "lineage");
   fillSelect("sSplit", items(splits), [$("sSplit").value, ...Object.keys(g).filter((k) => !BUILTIN_GROUPINGS.includes(k)), "slice", "region", "niche"].find((x) => splits.includes(x)));
   fillSelect("sWBy", items(many), undefined, ["", "all cells"]); sgWithin();
-  $("sinfo").textContent = [`${SG.opts.n_cells.toLocaleString()} cells`, sgScope() === "project" ? "all slices pooled" : "this slice"].join(" · ");
+  $("sinfo").textContent = [`${SG.opts.n_cells.toLocaleString()} cells`, poolText(sgScope() === "project" ? { scope: "project", slices: slicesOf("sScope") } : null)].join(" · ");
   $("sRun").disabled = !many.length;
 }
 const BUILTIN_GROUPINGS = ["cell type", "lineage", "region", "niche", "leiden", "selection", "slice"];
@@ -9348,7 +9524,7 @@ function syncSgKind() {
   setLabel($("sRun"), cmp ? "Compare" : "Find interactions");
 }
 $("sKind").onchange = () => { syncSgKind(); syncLast(); };
-$("sScope").onchange = () => loadSigOptions(true);
+$("sScope").onchange = () => { fillSlicePicks(); loadSigOptions(true); };
 $("sWBy").onchange = sgWithin;
 document.querySelector('#tabs .tab[data-tab="signal"]').addEventListener("click", () => loadSigOptions());
 $("sRun").onclick = async () => {
@@ -9384,7 +9560,8 @@ function colorBySignal(lig, rec, side) {
 }
 function showSignal(r, q) {  // the dialog's views of a communication result
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
-  const where = [r.scope === "project" ? "all slices pooled" : "this slice", within && `only ${within}`].filter(Boolean).join(" · ");
+  const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
+  $("anSub").title = poolText(r, true);
   const box = $("anBody");
   const mapLinks = (x) => { const s = document.createElement("span");
     const [lig, rec] = lrGenes(x);
@@ -9648,14 +9825,15 @@ async function showDots(genes, opts, first, compare) {  // fetch the dot plot da
   }
   box.textContent = "Drawing…";
   try {
-    const d = await post("/api/analysis/dots", { session: q.session, version: q.version, scope: q.scope, selection: AN.sel, sessions: q.sessions,
+    const d = await post("/api/analysis/dots", { session: q.session, version: q.version, scope: q.scope, selection: AN.sel, sessions: q.sessions, slices: q.slices,
       by: q.by, genes, within: q.within, first, compare });
     if (AN.req !== q || !$("anDlg").open) return;  // another result was opened, or the window closed, meanwhile
     const svg = dotPlotSVG(d, opts);
     box.innerHTML = svg;
     const el = box.querySelector("svg"), W = +el.getAttribute("width"), left = +el.dataset.left, top = +el.dataset.top;
-    if (W > box.clientWidth) {  // wider than the window: it scrolls sideways, the group names stay at the left
-      box.innerHTML = `<div class="dpwrap" style="display:flex;width:${W}px"><div class="dpfix" style="width:${left}px;clip-path:inset(${top - 2}px 0 0 0)">${svg}</div>`
+    if (W > box.clientWidth) {  // wider than the window: it scrolls sideways, the group names stay at the left (their
+      // column opaque to the top: the names of the genes scrolled under it do not show above the groups)
+      box.innerHTML = `<div class="dpwrap" style="display:flex;width:${W}px"><div class="dpfix" style="width:${left}px">${svg}</div>`
         + `<div style="width:${W - left}px;overflow:hidden;flex:none"><div style="margin-left:-${left}px">${svg}</div></div></div>`;
       box.querySelectorAll(".dpfix .dpgene").forEach((t) => t.classList.remove("dpgene"));
     }
