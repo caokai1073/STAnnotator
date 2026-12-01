@@ -85,6 +85,27 @@ try:
     after = regcheck.windows("s1")
     a, *_, noise, D = regcheck._analyse(after)
     print("after the correction: windows off", int(((np.hypot(*D.T) >= regcheck.OFF_UM) & ~noise).sum()), "of", int((~noise).sum()))
+    # Align again, then Undo: the corrected placement back as it was, every cell where the correction put it (a tester:
+    # Undo placed the cells by the earlier affine only, 2 -> 11 um, still called "+ local correction")
+    m = json.load(open(mf))
+    m["registration_local"] = {"key": regcheck._key("s1", path), "time": "2026-11-30 10:00"}
+    json.dump(m, open(mf, "w"))
+    done = pd.read_parquet(cf)
+    keep = {k: m.get(k) for k in ("registration_by", "registration_fixes", "placement_affine", "placement_affine_import")}
+    importer.place_cells("s1", [[1.01, 0, 3], [0, 1.01, -2]], path, "DAPI", by="auto", progress=lambda *a: None)
+    assert "px_import" not in pd.read_parquet(cf) and not json.load(open(mf)).get("registration_fixes")
+    kf = config.SAMPLES / "s1" / importer.PREVIOUS_CELLS   # (a cell a filter brought back since: not kept, replayed)
+    k = pd.read_parquet(kf); gone = k.cell_id.iloc[:50].astype(str).tolist(); k.iloc[50:].to_parquet(kf)
+    importer.undo_placement("s1")
+    back, m2 = pd.read_parquet(cf), json.load(open(mf))
+    assert {k: m2.get(k) for k in keep} == keep, {k: (m2.get(k), keep[k]) for k in keep if m2.get(k) != keep[k]}
+    assert m2["registration_local"]["key"] == regcheck._key("s1", path) and not kf.exists()
+    assert (back.cell_id == done.cell_id).all()
+    d = np.hypot(back.px - done.px, back.py - done.py).to_numpy()
+    rep = back.cell_id.astype(str).isin(gone).to_numpy()
+    assert d[~rep].max() == 0 and d[rep].max() < 1e-6, (d[~rep].max(), d[rep].max())
+    assert np.array_equal(back.px_import.to_numpy(), done.px_import.to_numpy())
+    print(f"Align again then Undo: the local registration back ({(~rep).sum():,} cells as kept, {rep.sum()} replayed)")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

@@ -1942,10 +1942,7 @@ def place_cells(sample_id, A, image, image_kind="H&E", by="file", progress=print
     _keep_shown_image(m, old, image)
     M = np.c_[A[:, :2] @ np.linalg.inv(old[:, :2]), A[:, 2] - A[:, :2] @ np.linalg.inv(old[:, :2]) @ old[:, 2]]
     _move_outlines(sample_id, M)
-    m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                     "image_pending", "registration_affine", "registration_by")}
-    m["placement_previous"]["alignment_check"] = _check_of_placement(m, sample_id)  # (Undo: its check comes back too)
-    m["placement_previous"]["placement_affine"] = old.tolist()
+    _keep_previous(m, sample_id, cells, old)
     cells["px"], cells["py"] = pxy[:, 0], pxy[:, 1]
     _write_cells(d, cells.drop(columns=[c for c in ("px_import", "py_import") if c in cells]))
     m.pop("registration_fixes", None)
@@ -2330,10 +2327,7 @@ def remove_images(sample_id, ids, progress=print):
             out["cells_moved_to"] = nxt["name"]
         else:  # no image left: the cells stay where they are (their pixels, outlines and regions too) on a blank
             m = _meta(sample_id)  # background, so the viewer has nothing to read again; Undo puts the image back
-            m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
-                                                             "image_pending", "registration_affine", "registration_by")}
-            m["placement_previous"]["alignment_check"] = _check_of_placement(m, sample_id)
-            m["placement_previous"]["placement_affine"] = placement(sample_id).tolist()
+            _keep_previous(m, sample_id, pd.read_parquet(config.SAMPLES / sample_id / "cells.parquet"), placement(sample_id))
             m.update(he_path=None, image_kind="none")
             dump_json(m, config.SAMPLES / sample_id / "meta.json", indent=1)
         m = _meta(sample_id)
@@ -2392,15 +2386,88 @@ def _check_of_placement(m, sample_id):
     return None
 
 
+PREVIOUS_CELLS = "align/placement_previous.parquet"  # the cells' positions of a corrected placement replaced, for Undo
+PREVIOUS_POSITIONS = "align/placement_previous_positions.parquet"  # (its cell positions file's copy)
+FIX_META = ("registration_fixes", "placement_affine_import", "registration_local", "registration_positions")
+
+
+def _keep_previous(m, sample_id, cells, old):
+    """Keep the placement in place (meta's placement_previous) before the cells move: its affine, image and check, and
+    when it was corrected (a local registration, piece moves, a cell positions file: no affine) every cell's position
+    and the corrections, which undo_placement puts back as they were."""
+    d = config.SAMPLES / sample_id
+    m["placement_previous"] = {k: m.get(k) for k in ("placement_affine", "he_path", "image_kind", "he_um_per_px",
+                                                     "image_pending", "registration_affine", "registration_by")}
+    m["placement_previous"]["alignment_check"] = _check_of_placement(m, sample_id)  # (Undo: its check comes back too)
+    m["placement_previous"]["placement_affine"] = np.asarray(old, float).tolist()
+    (d / PREVIOUS_CELLS).unlink(missing_ok=True)
+    (d / PREVIOUS_POSITIONS).unlink(missing_ok=True)
+    if "px_import" in cells and m.get("registration_fixes"):
+        (d / PREVIOUS_CELLS).parent.mkdir(parents=True, exist_ok=True)
+        osutil.replace_atomic(d / PREVIOUS_CELLS, lambda tmp: cells[["cell_id", "px", "py", "px_import", "py_import"]]
+                              .to_parquet(tmp))
+        if (d / POSITIONS_FILE).exists():
+            shutil.copy2(d / POSITIONS_FILE, d / PREVIOUS_POSITIONS)
+        fix = {k: m[k] for k in FIX_META if k in m}
+        if "registration_local" in fix:  # (made on these cells: Undo gives it the key of the cells put back)
+            fix["registration_local_current"] = (fix["registration_local"] or {}).get("key") == _check_key(sample_id)
+        m["placement_previous"]["corrected"] = fix
+
+
+def _check_key(sample_id):
+    from . import regcheck
+    img = image_of(sample_id)
+    return regcheck._key(sample_id, img) if img else None
+
+
+def _put_back_corrected(sample_id, fix, kept, positions):
+    """The cells where the corrected placement had them (undo_placement): their positions kept (kept), by cell id; a
+    cell not kept (brought back by a filter since) placed by replaying the corrections; its cell positions file's copy
+    (positions: its bytes) back. Returns meta's keys to set."""
+    d = config.SAMPLES / sample_id
+    cells = pd.read_parquet(d / "cells.parquet")
+    if positions is not None:
+        (d / POSITIONS_FILE).parent.mkdir(parents=True, exist_ok=True)
+        osutil.replace_atomic(d / POSITIONS_FILE, lambda tmp: Path(tmp).write_bytes(positions))
+    at = pd.Index(kept.cell_id.astype(str)).get_indexer(cells.cell_id.astype(str))
+    hit = at >= 0
+    meta = dict(_meta(sample_id), **{k: fix[k] for k in FIX_META if k in fix}, sample_id=sample_id)
+    first, now = (None, None)
+    if not hit.all():
+        first, now = replay_placement(meta, cells[["x", "y"]].to_numpy(float), cells.cell_id.to_numpy())
+    for col, src in (("px", 0), ("py", 1), ("px_import", 0), ("py_import", 1)):
+        v = np.empty(len(cells))
+        v[hit] = kept[col].to_numpy(float)[at[hit]]
+        if not hit.all():
+            v[~hit] = (now if col in ("px", "py") else first)[~hit, src]
+        cells[col] = v
+    _write_cells(d, cells)
+    return {k: fix[k] for k in FIX_META if k in fix}
+
+
 def undo_placement(sample_id):
-    """Back to the placement before the last place_cells."""
+    """Back to the placement before the last place_cells (a corrected one with its corrections: every cell where it
+    was)."""
     m = _meta(sample_id)
     prev = m.get("placement_previous")
     if not prev:
         raise ValueError("there is no earlier placement to go back to")
+    d = config.SAMPLES / sample_id
+    fix = prev.get("corrected") if (d / PREVIOUS_CELLS).exists() else None
+    if fix:  # (read first: place_cells keeps the placement it replaces in their place)
+        kept = pd.read_parquet(d / PREVIOUS_CELLS)
+        positions = (d / PREVIOUS_POSITIONS).read_bytes() if (d / PREVIOUS_POSITIONS).exists() else None
     r = place_cells(sample_id, prev["placement_affine"], prev.get("he_path"), prev.get("image_kind") or "H&E",
                     by=prev.get("registration_by") or "file", progress=lambda *a: None)
     m = _meta(sample_id)
+    if fix:
+        m.update(_put_back_corrected(sample_id, fix, kept, positions))
+        if fix.get("registration_local_current") and m.get("registration_local"):  # (its key: the cells' file's now)
+            m["registration_local"] = dict(m["registration_local"], key=_check_key(sample_id))
+        else:
+            m.pop("registration_local", None)
+    (d / PREVIOUS_CELLS).unlink(missing_ok=True)
+    (d / PREVIOUS_POSITIONS).unlink(missing_ok=True)
     m.update(image_pending=prev.get("image_pending"), registration_affine=prev.get("registration_affine"),
              placement_previous=None)
     if "alignment_check" in prev:  # the check of the placement put back (an earlier Align automatically's, say), not

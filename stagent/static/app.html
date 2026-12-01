@@ -9018,6 +9018,7 @@ async function showAnalysis() {
   }
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
   const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
+  $("anSub").title = poolText(r, true);  // (the slices named; a result before set it to its own)
   $("anBody").textContent = ""; $("anLegend").textContent = ""; $("anNote").textContent = r.note || "";
   $("anAsk").hidden = !(st.desktop || st.chatAvailable);
   if (q.kind === "spatial") {
@@ -9555,6 +9556,7 @@ function colorBySignal(lig, rec, side) {
 function showSignal(r, q) {  // the dialog's views of a communication result
   const within = Object.entries(r.within || {}).map(([k, v]) => `${anLabel(k)} ${v}`).join(", ");
   const where = [poolText(r), within && `only ${within}`].filter(Boolean).join(" · ");
+  $("anSub").title = poolText(r, true);
   const box = $("anBody");
   const mapLinks = (x) => { const s = document.createElement("span");
     const [lig, rec] = lrGenes(x);
