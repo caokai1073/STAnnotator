@@ -102,13 +102,28 @@ def _edges(c, kind, radius):
     return tuple(np.concatenate(x) for x in zip(*parts))
 
 
-def _expr(Xc, idx, cache):
-    """Expression of one side (lowest subunit of a complex) in every cell."""
+def _expr(Xc, idx, cache=None):
+    """Expression of one side (lowest subunit of a complex) in every cell. cache: a dict to keep it in (a few
+    sides only: a column of every gene of the resource would take a dense copy each, 1.8 GB on 485,000 cells)."""
     key = tuple(idx)
-    if key not in cache:
-        cols = [np.asarray(Xc[:, i].todense()).ravel() for i in idx]
-        cache[key] = cols[0] if len(cols) == 1 else np.minimum.reduce(cols)
-    return cache[key]
+    if cache is not None and key in cache:
+        return cache[key]
+    cols = [np.asarray(Xc[:, i].todense()).ravel() for i in idx]
+    out = cols[0] if len(cols) == 1 else np.minimum.reduce(cols)
+    if cache is not None:
+        cache[key] = out
+    return out
+
+
+def _sides(c_or_counts, lr_idx):
+    """The genes the pairs use, as a column matrix (CSC) of their log-normalized expression only (not of the whole
+    panel: 95 MB instead of 676 MB on 485,000 cells), and each pair side's columns in it. c_or_counts: a cell table
+    (analysis.Cells) or one annotation's counts."""
+    from .analysis import lognorm_cols
+    used = sorted({i for idx in lr_idx for i in idx})
+    pos = {g: k for k, g in enumerate(used)}
+    M = c_or_counts.cols(used) if hasattr(c_or_counts, "cols") else lognorm_cols(c_or_counts, used)
+    return M.tocsc(), [[pos[i] for i in idx] for idx in lr_idx]
 
 
 class _Graph:
@@ -159,14 +174,14 @@ def run(c, by="cell type", within=None, resource="all", contact_um=CONTACT_UM, s
     for kind, radius in (("contact", contact_um), ("secreted", secreted_um)):
         say(0.08 if kind == "contact" else 0.15, f"neighbors within {radius:g} µm ({kind})")
         graphs[kind] = _Graph(c, kind, radius, grp, keep, K)
-    Xc = c.X.tocsc()
-    cache = {}
+    Xc, cols = _sides(c, list(lr.lig_idx) + list(lr.rec_idx))  # (only the genes of the pairs)
+    lig_cols, rec_cols = cols[:len(lr)], cols[len(lr):]
     kf = keep.astype(float)
     A, B = np.divmod(np.arange(K * K), K)
 
     def one(nr):  # the rows of one ligand-receptor pair (the pairs run on several threads: the same rows)
         n, r = nr
-        L, R = _expr(Xc, r.lig_idx, cache), _expr(Xc, r.rec_idx, cache)
+        L, R = _expr(Xc, lig_cols[n]), _expr(Xc, rec_cols[n])  # (taken for each pair: no dense copy of every gene)
         pl = np.bincount(grp, (L > 0) * kf, K) / np.maximum(size, 1)
         pr = np.bincount(grp, (R > 0) * kf, K) / np.maximum(size, 1)
         ml = np.bincount(grp, L * kf, K) / np.maximum(size, 1)
@@ -323,7 +338,6 @@ def role_bins(send, recv):
 def activity(s, ligand, receptor, side="receiver", category=None, contact_um=CONTACT_UM, secreted_um=SECRETED_UM):
     """Per cell of one annotation: the signal it receives (its receptor times the ligand of its neighbors, weighted)
     or sends (its ligand times the receptor of its neighbors); side="both": (sends, receives)."""
-    from . import model
     idx = {g: i for i, g in enumerate(s.panel)}
     li = [idx.get(g) for g in ligand.split("_")]
     ri = [idx.get(g) for g in receptor.split("_")]
@@ -335,9 +349,8 @@ def activity(s, ligand, receptor, side="receiver", category=None, contact_um=CON
         category = hit.category.iloc[0] if len(hit) else ""
     kind, radius = ("contact", contact_um) if category == "Cell-Cell Contact" else ("secreted", secreted_um)
     src, dst, w = _slice_edges(s, kind, radius)
-    X = model.lognorm(s.counts).tocsc()
-    cache = {}
-    L, R = _expr(X, li, cache), _expr(X, ri, cache)
+    X, (lc, rc) = _sides(s.counts, [li, ri])  # (the pair's genes only, not the whole panel)
+    L, R = _expr(X, lc), _expr(X, rc)
     n = len(s.cells)
     wsum = np.maximum(np.bincount(dst, w, n), 1e-12)
     recv = R * np.bincount(dst, w * L[src], n) / wsum   # mean ligand around each cell, times its receptor

@@ -2149,6 +2149,8 @@ def _slim_caches():
     for c in tables:
         if hasattr(c, "slim"):
             c.slim()
+    from . import communication
+    communication._graphs.clear()  # (the neighbor pairs of the slices Signal ran on: found again in a second or two)
     for s in held:
         if getattr(s, "id", None) != keep:
             s._counts = None

@@ -50,6 +50,17 @@ NOTE = ("p-values treat cells as independent and are tiny for large groups: rank
         "(segmentation spillover): genes of the cell types around a group can appear as its DE genes.")
 
 
+def lognorm_cols(M, idx):
+    """model.lognorm(M)[:, idx] (CSR, float32) from those genes' counts only: each cell's factor from all its counts,
+    as lognorm computes it, so the same values to the bit, without the whole normalized matrix."""
+    tot = np.asarray(M.sum(1)).ravel().astype(np.float32)  # (whole counts: exact in float32 below 2^24)
+    tot[tot == 0] = 1
+    inv = np.float32(100.0) / tot
+    sub = sp.csr_matrix(M[:, idx], dtype=np.float32)
+    vals = np.log1p(sub.data * np.repeat(inv, np.diff(sub.indptr)))
+    return sp.csr_matrix((vals.astype(np.float32), sub.indices, sub.indptr), shape=sub.shape)
+
+
 class Cells:
     """Cells of one annotation or of a project's slices: labels (a DataFrame, one column per grouping, None where a
     slice lacks it), the slice of every cell, and the counts (loaded when needed)."""
@@ -75,16 +86,7 @@ class Cells:
         X = self._X  # (a local: slim may let it go meanwhile)
         if X is not None:
             return X[:, idx]
-        parts = []
-        for s in self.sessions:
-            M = s.counts
-            tot = np.asarray(M.sum(1)).ravel().astype(np.float32)  # (whole counts: exact in float32 below 2^24)
-            tot[tot == 0] = 1
-            inv = np.float32(100.0) / tot
-            sub = sp.csr_matrix(M[:, idx], dtype=np.float32)
-            vals = np.log1p(sub.data * np.repeat(inv, np.diff(sub.indptr)))
-            parts.append(sp.csr_matrix((vals.astype(np.float32), sub.indices, sub.indptr), shape=sub.shape))
-        return sp.vstack(parts).tocsr()
+        return sp.vstack([lognorm_cols(s.counts, idx) for s in self.sessions]).tocsr()
 
     def slim(self):
         """Let X and E go (the run that needed them ended): kept, they hold a copy of every slice's matrix until the
