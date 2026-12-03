@@ -61,6 +61,31 @@ def lognorm_cols(M, idx):
     return sp.csr_matrix((vals.astype(np.float32), sub.indices, sub.indptr), shape=sub.shape)
 
 
+def lognorm_stack(mats):
+    """model.lognorm of the slices' counts stacked (CSR, float32), the same arrays to the bit as
+    lognorm(vstack(mats)), without the stacked copy of the counts: one slice shares its counts' column indices (only
+    the values are new, half of a copy); several are written slice by slice into the result (no temporary copy of
+    their values). Nothing may change the result's indices in place (see model.lognorm)."""
+    mats = [sp.csr_matrix(m) for m in mats]
+    if len(mats) == 1:
+        return model.lognorm(mats[0]).tocsr()
+    n = sum(m.nnz for m in mats)
+    idx = np.int64 if n > np.iinfo(np.int32).max or sum(m.shape[0] for m in mats) > np.iinfo(np.int32).max else np.int32
+    data, indices = np.empty(n, np.float32), np.empty(n, idx)
+    indptr = np.empty(sum(m.shape[0] for m in mats) + 1, idx)
+    a = r = 0
+    for m in mats:
+        L = model.lognorm(m)
+        data[a:a + m.nnz] = L.data
+        indices[a:a + m.nnz] = m.indices
+        indptr[r:r + m.shape[0]] = m.indptr[:-1] + a
+        a += m.nnz
+        r += m.shape[0]
+        del L
+    indptr[-1] = n
+    return sp.csr_matrix((data, indices, indptr), shape=(r, mats[0].shape[1]))
+
+
 class Cells:
     """Cells of one annotation or of a project's slices: labels (a DataFrame, one column per grouping, None where a
     slice lacks it), the slice of every cell, and the counts (loaded when needed)."""
@@ -76,7 +101,7 @@ class Cells:
     def X(self):
         X = self._X  # (a local: slim may let it go meanwhile)
         if X is None:
-            X = self._X = model.lognorm(sp.vstack([s.counts for s in self.sessions]).tocsr()).tocsr()
+            X = self._X = lognorm_stack([s.counts for s in self.sessions])
         return X
 
     def cols(self, idx):
