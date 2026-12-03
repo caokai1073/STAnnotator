@@ -2903,7 +2903,7 @@ def export_notebook(version: Optional[int] = None, scope: str = "slice") -> str:
 
 
 def main():
-    _active["via"] = "Claude Code"
+    _active["via"] = os.environ.get("STAGENT_VIA") or "Claude Code"  # (Codex's entry sets it: "Codex")
     _heartbeat()
     mcp.run()
 

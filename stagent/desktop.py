@@ -147,14 +147,17 @@ class Api:
         return claudelink.status()
 
     def open_claude(self, args):
-        """Claude Code on this computer; with a server connection its tools run on the server."""
+        """The agent (Claude Code or Codex) on this computer; with a server connection its tools run on the server."""
         from . import claudelink
         return claudelink.open_claude_code(**args, remote=self._conn.conn if self._conn else None)
 
-    def claude_model(self, m=None):
-        """The model of the Claude Code the app opens on this computer: read it (None) or set it (an alias or "")."""
+    def claude_model(self, m=None, agent=None):
+        """The agent the app opens on this computer (claude: Claude Code, codex: Codex) and Claude Code's model: read
+        them (both None) or set them (an alias or ""; agent: switch to it first)."""
         from . import claudelink
-        return claudelink.set_model(m) if m is not None else {"model": claudelink.model()}
+        if m is None and agent is None:
+            return {"model": claudelink.model(), "agent": claudelink.agent()}
+        return claudelink.set_model(m or "", agent)
 
     def close_claude(self):
         """End the Claude Code the app opened on this computer and close its window (Remove all on a server)."""

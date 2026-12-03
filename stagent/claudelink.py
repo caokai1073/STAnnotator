@@ -1,5 +1,6 @@
-"""Connecting the app to the user's own Claude Code: a workspace whose MCP config points at this installation, opened
-in Terminal. The app never signs in to Claude itself; each user talks to Claude in Claude Code with their own account.
+"""Connecting the app to the user's own agent, Claude Code or Codex (the setting "agent" of this computer): a workspace
+whose MCP configuration points at this installation, opened in Terminal (macOS) or a console window (Windows). The app
+never signs in itself; each user talks to the agent with their own account (Claude, or ChatGPT for Codex).
 
 The viewer and the MCP server (started by Claude) are separate processes. They share two small files in the data
 folder: viewer.json (what the viewer shows: port, sample, session) and viewer_request.json (a session the agent
@@ -19,32 +20,71 @@ def server_entry():
     return {"command": cmd[0], "args": cmd[1:], "env": {"STAGENT_HOME": str(config.HOME)}}
 
 
-_shell_claude = None
+_shell_found = {}  # executable name -> its path found by the login shell ("" none)
+
+
+def _find(name, windows_dirs=()):
+    """An agent's executable: the app's PATH, the usual install folders (nvm included; Windows: the native installer's
+    %USERPROFILE%\\.local\\bin and npm's %APPDATA%\\npm), and on macOS the user's interactive login shell, where nvm,
+    conda or Homebrew set PATH up (~/.zshrc)."""
+    extra = [str(Path(p).expanduser()) for p in CLAUDE_PATHS]
+    if osutil.WINDOWS:
+        extra += [str(Path(os.environ.get(v, "")) / sub) for v, sub in (("APPDATA", "npm"), *windows_dirs)
+                  if os.environ.get(v)]
+    extra += sorted(glob.glob(str(Path.home() / ".nvm" / "versions" / "node" / "*" / "bin")), reverse=True)
+    hit = shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", "")] + extra))
+    if hit or platform.system() != "Darwin":
+        return hit
+    if name not in _shell_found:
+        try:
+            out = subprocess.run([os.environ.get("SHELL") or "/bin/zsh", "-ilc",
+                                  f"whence -p {name} 2>/dev/null || type -P {name} 2>/dev/null || command -v {name}"],
+                                 capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout
+            paths = [l.strip() for l in out.splitlines() if l.strip().startswith("/")]
+            _shell_found[name] = paths[-1] if paths and os.access(paths[-1], os.X_OK) else ""
+        except (OSError, subprocess.SubprocessError):
+            _shell_found[name] = ""
+    return _shell_found[name] or None
 
 
 def claude_code_path():
-    """Claude Code's executable: the app's PATH, the usual install folders (nvm included; Windows: the native
-    installer's %USERPROFILE%\\.local\\bin and npm's %APPDATA%\\npm), and on macOS the user's interactive login shell,
-    where nvm, conda or Homebrew set PATH up (~/.zshrc)."""
-    extra = [str(Path(p).expanduser()) for p in CLAUDE_PATHS]
-    if osutil.WINDOWS:
-        extra += [str(Path(os.environ.get(v, "")) / sub) for v, sub in (("APPDATA", "npm"), ("LOCALAPPDATA", "Programs\\claude"))
-                  if os.environ.get(v)]
-    extra += sorted(glob.glob(str(Path.home() / ".nvm" / "versions" / "node" / "*" / "bin")), reverse=True)
-    hit = shutil.which("claude", path=os.pathsep.join([os.environ.get("PATH", "")] + extra))
-    if hit or platform.system() != "Darwin":
-        return hit
-    global _shell_claude
-    if _shell_claude is None:
-        try:
-            out = subprocess.run([os.environ.get("SHELL") or "/bin/zsh", "-ilc",
-                                  "whence -p claude 2>/dev/null || type -P claude 2>/dev/null || command -v claude"],
-                                 capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL).stdout
-            paths = [l.strip() for l in out.splitlines() if l.strip().startswith("/")]
-            _shell_claude = paths[-1] if paths and os.access(paths[-1], os.X_OK) else ""
-        except (OSError, subprocess.SubprocessError):
-            _shell_claude = ""
-    return _shell_claude or None
+    """Claude Code's executable (claude), or None."""
+    return _find("claude", (("LOCALAPPDATA", "Programs\\claude"),))
+
+
+def codex_path():
+    """Codex's executable (codex: npm's @openai/codex, Homebrew's codex, or the standalone install), or None."""
+    return _find("codex", (("LOCALAPPDATA", "Programs\\codex"), ("USERPROFILE", ".codex\\bin")))
+
+
+# ---------------- which agent: Claude Code or Codex ----------------
+AGENTS = {"claude": "Claude Code", "codex": "Codex"}
+INSTALL = {"claude": "Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a "
+                     "terminal",
+           "codex": "Install it (developers.openai.com/codex → CLI: npm install -g @openai/codex, or brew install codex), "
+                    "log in once in a terminal (codex login, with your ChatGPT account)"}
+
+
+def agent():
+    """The agent the app opens on this computer: "claude" (Claude Code, the default) or "codex" (Codex)."""
+    a = str(config.read_settings().get("agent") or "claude")
+    return a if a in AGENTS else "claude"
+
+
+def agent_name(a=None):
+    return AGENTS[a or agent()]
+
+
+def agent_path(a=None):
+    return codex_path() if (a or agent()) == "codex" else claude_code_path()
+
+
+def set_agent(a):
+    a = str(a or "").strip().lower()
+    if a not in AGENTS:
+        raise ValueError(f"agent one of {', '.join(AGENTS)}")
+    config.write_settings(agent=a)
+    return {"agent": a, "name": AGENTS[a]}
 
 
 def mcp_seen():
@@ -59,8 +99,11 @@ def mcp_seen():
 
 
 def status():
-    """Whether Claude Code is installed (shown when the app's Claude Code button cannot open it), and its model."""
-    return {"platform": platform.system(), "claude_code": claude_code_path(), "model": model()}
+    """The agent chosen, whether it is installed (shown when the app's Agent button cannot open it) and its model."""
+    a = agent()
+    path = agent_path(a)
+    return {"platform": platform.system(), "agent": a, "agent_name": AGENTS[a], "agent_path": path,
+            "install": INSTALL[a], "claude_code": claude_code_path() if a == "claude" else path, "model": model()}
 
 
 MODELS = ("fable", "opus", "sonnet", "haiku")  # Claude Code's aliases: each the latest model of its family
@@ -68,17 +111,26 @@ MODELS = ("fable", "opus", "sonnet", "haiku")  # Claude Code's aliases: each the
 
 def model():
     """The model the user chose for Claude Code in the app ("" for Claude Code's own default), kept in the app's
-    settings on the computer Claude Code runs on."""
+    settings on the computer Claude Code runs on. Codex: always "" (the model of the user's own Codex settings)."""
+    if agent() == "codex":
+        return ""
     m = str(config.read_settings().get("claude_model") or "")
     return m if m in MODELS else ""
 
 
-def set_model(m):
+def set_model(m, a=None):
+    """The model of Claude Code (an alias, or "" for its default); with a: also the agent ("codex": its own model)."""
+    if a:
+        set_agent(a)
     m = str(m or "").strip().lower()
+    if agent() == "codex":
+        if m:
+            raise ValueError("Codex uses the model of your own Codex settings")
+        return {"model": "", "agent": "codex"}
     if m and m not in MODELS:
         raise ValueError(f"model one of {', '.join(MODELS)} (or empty for Claude Code's default)")
     config.write_settings(claude_model=m)
-    return {"model": m}
+    return {"model": m, "agent": "claude"}
 
 
 def model_args():
@@ -90,7 +142,7 @@ def model_args():
 # ---------------- Claude Code workspace ----------------
 CLAUDE_MD = """# STAnnotator workspace
 
-This folder connects Claude Code to the STAnnotator app (stagent tools, data folder {home}).
+This folder connects the agent ({agent}) to the STAnnotator app (stagent tools, data folder {home}).
 Use only the stagent tools. The user looks at the sample in the app; call use_viewer_session to load what
 they are looking at before acting, and open_viewer after starting a new annotation (it shows it in the app). Follow the instructions of
 the stagent MCP server. Reply in the user's language.
@@ -109,18 +161,96 @@ def workspace(remote=None):
     (ws / ".claude").mkdir(parents=True, exist_ok=True)
     (ws / "stagent_mcp.json").write_text(json.dumps({"mcpServers": {"stagent": entry}}, indent=2), encoding="utf-8")
     (ws / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["mcp__stagent"]}}, indent=2), encoding="utf-8")
-    (ws / "CLAUDE.md").write_text(CLAUDE_MD.format(home=home), encoding="utf-8")
+    (ws / "CLAUDE.md").write_text(CLAUDE_MD.format(home=home, agent="Claude Code"), encoding="utf-8")
+    (ws / "AGENTS.md").write_text(CLAUDE_MD.format(home=home, agent="Codex"), encoding="utf-8")  # (Codex reads this one)
     return ws
 
 
+def _entry(ws):
+    """The MCP server entry the workspace was made with (workspace)."""
+    return json.loads((ws / "stagent_mcp.json").read_text(encoding="utf-8"))["mcpServers"]["stagent"]
+
+
+CODEX_TOOL_TIMEOUT_S = 7 * 86400  # Codex's limit on one tool call (default 300 s): an annotation can take hours
+
+
+def toml_value(v):
+    """A value for Codex's -c key=value (TOML): strings as literal strings (no escapes, so Windows paths stay as they
+    are; one with a ' as a basic string), lists and tables of them."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k} = {toml_value(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    v = str(v)
+    return f"'{v}'" if "'" not in v and "\n" not in v else json.dumps(v)
+
+
+def toml_key(k):
+    return f"'{k}'" if "'" not in k else json.dumps(k)
+
+
+def codex_args(ws):
+    """Codex's command line options that connect it to this installation: the stagent MCP server (its tools approved
+    once, as Claude Code's workspace allows mcp__stagent; calls allowed to run for hours) and the workspace trusted
+    (no question about the folder at the start). Given with -c: the user's own Codex settings stay as they are."""
+    e = _entry(ws)
+    cfg = {"command": e["command"], "args": list(e.get("args") or []),
+           "env": {**(e.get("env") or {}), "STAGENT_VIA": "Codex"}}  # (the review window: "proposed ... in Codex")
+    out = []
+    for k, v in cfg.items():
+        out += ["-c", f"mcp_servers.stagent.{k}={toml_value(v)}"]
+    out += ["-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
+            "-c", f"mcp_servers.stagent.tool_timeout_sec={CODEX_TOOL_TIMEOUT_S}",
+            "-c", "mcp_servers.stagent.startup_timeout_sec=120",
+            "-c", f"projects.{toml_key(str(ws))}.trust_level='trusted'"]
+    return out
+
+
 def claude_code_command(prompt=None, remote=None):
+    """The command that starts the agent chosen (Claude Code or Codex) connected to this app, as the user would type
+    it in a terminal (shown when the app cannot open a window itself), and the workspace."""
     ws = workspace(remote)
+    if agent() == "codex":
+        if osutil.WINDOWS:
+            cmd = f'cd /d "{ws}" && codex ' + " ".join(_win_arg(x) for x in codex_args(ws)) + (f" {_cmd_quote(prompt)}" if prompt else "")
+        else:
+            cmd = f'cd "{ws}" && codex ' + " ".join(_sh_arg(x) for x in codex_args(ws)) + (f" '{prompt}'" if prompt else "")
+        return cmd, ws
     # the prompt goes first: --mcp-config takes several values and would swallow it
     if osutil.WINDOWS:
         cmd = f'cd /d "{ws}" && claude ' + (f"{_cmd_quote(prompt)} " if prompt else "") + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     else:
         cmd = f'cd "{ws}" && claude ' + (f"'{prompt}' " if prompt else "") + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     return cmd, ws
+
+
+def _sh_arg(x):
+    """One argument of a zsh / bash line: in double quotes when that keeps it as it is (Codex's -c values use single
+    quotes inside), else quoted by shlex."""
+    import shlex
+    x = str(x)
+    if re.fullmatch(r"[A-Za-z0-9_./=:@+-]+", x):
+        return x
+    return f'"{x}"' if not any(c in x for c in '"$`\\!') else shlex.quote(x)
+
+
+def _win_arg(x):
+    """One argument of a Windows .cmd line, in double quotes (Codex's -c values use single quotes inside)."""
+    return '"' + str(x).replace('"', "'").replace("%", "%%") + '"'
+
+
+def _rec(ws, a, what):
+    """The file in the workspace that records the agent's window: Terminal's tab (what "tab") or the console's process
+    ("console"); Claude Code's keep their names from before Codex."""
+    return ws / f"{a}_{what}.txt"
+
+
+def _title(a=None):
+    return f"STAnnotator - {AGENTS[a or agent()]}"
 
 
 def _model_flag():
@@ -135,34 +265,40 @@ def _cmd_quote(text):
 
 
 def _open_windows(ws, prompt, exe, send=None):
-    """Windows: Claude Code in its own console window (cmd.exe), its process recorded in the workspace. A window that
+    """Windows: the agent in its own console window (cmd.exe), its process recorded in the workspace. A window that
     is still open is left as it is when there is nothing to send (send: a request the user made, not the greeting
     every opening carries); with one it is replaced by a new one that continues the same conversation
-    (claude --continue): text cannot be typed into another console."""
-    rec = ws / "claude_console.txt"
+    (claude --continue, codex resume --last): text cannot be typed into another console."""
+    a = agent()
+    rec = _rec(ws, a, "console")
     old = rec.read_text(encoding="utf-8").strip() if rec.exists() else ""
     running = old.isdigit() and osutil.pid_alive(int(old))
     if running and not send:  # (the agent may be in the middle of a task: never ended only to bring it forward)
-        return {"opened": True, "reused": True, "console": True, "claude_code": exe}
+        return {"opened": True, "reused": True, "console": True, "claude_code": exe, "agent": a}
     if running:
         osutil.terminate(int(old), tree=True)
-    line = (f'call "{exe}"' if exe else "claude") + (" --continue" if running else "") + \
-        (f" {_cmd_quote(prompt)}" if prompt else "") + " " + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
-    body = ["@echo off", "chcp 65001 >nul", f"title {TAB_TITLE}", f'cd /d "{ws}"']
+    if a == "codex":
+        line = (f'call "{exe}"' if exe else "codex") + (" resume --last" if running else "") + " " + \
+            " ".join(_win_arg(x) for x in codex_args(ws)) + (f" {_cmd_quote(prompt)}" if prompt else "")
+    else:
+        line = (f'call "{exe}"' if exe else "claude") + (" --continue" if running else "") + \
+            (f" {_cmd_quote(prompt)}" if prompt else "") + " " + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
+    body = ["@echo off", "chcp 65001 >nul", f"title {_title(a)}", f'cd /d "{ws}"']
     if not exe:
-        body += ["where claude >nul 2>nul || (",
-                 "  echo Claude Code was not found. Install it ^(https://docs.claude.com/en/docs/claude-code/setup^),",
-                 "  echo log in once with your own Claude account, then press the button in the app again.",
+        name = AGENTS[a]
+        body += [f"where {a} >nul 2>nul || (",
+                 f"  echo {name} was not found. " + INSTALL[a].replace("(", "^(").replace(")", "^)") + ",",
+                 "  echo then press the button in the app again.",
                  "  pause", "  exit /b 1", ")"]
     body.append(line)
-    script = ws / "start_claude.cmd"
+    script = ws / f"start_{a}.cmd"
     script.write_text("\r\n".join(body) + "\r\n", encoding="utf-8")
     p = subprocess.Popen(["cmd.exe", "/k", str(script)], cwd=str(ws), creationflags=subprocess.CREATE_NEW_CONSOLE)
     rec.write_text(str(p.pid), encoding="utf-8")
-    return {"opened": True, "reused": running, "continued": running, "console": True, "claude_code": exe}
+    return {"opened": True, "reused": running, "continued": running, "console": True, "claude_code": exe, "agent": a}
 
 
-TAB_TITLE = "STAnnotator - Claude Code"
+TAB_TITLE = "STAnnotator - Claude Code"  # (Claude Code's; _title gives each agent's)
 # Bring the Terminal tab that runs this app's Claude Code to the front (found by the tty recorded when it was opened,
 # still running claude) and type the given message into it; otherwise open it in a new window (the message goes in as
 # the first prompt). Prints "existing <tty>" or "new <tty>".
@@ -179,7 +315,7 @@ FOCUS_SCRIPT = """on run argv
           try
             if (tty of t) is theTTY and (busy of t) then
               set ps to processes of t
-              if ps contains "claude" or ps contains "node" then
+              if ps contains "claude" or ps contains "node" or ps contains "codex" then
                 set selected of t to true
                 set index of w to 1
                 activate
@@ -209,10 +345,10 @@ end run
 
 
 class Offline(ValueError):
-    """The agent cannot be reached: no internet connection (Claude Code runs on Anthropic's servers)."""
+    """The agent cannot be reached: no internet connection (Claude Code and Codex run on their makers' servers)."""
 
 
-OFFLINE = ("No internet connection: the agent (Claude Code) cannot be reached; nothing was sent. Everything else "
+OFFLINE = ("No internet connection: the agent cannot be reached; nothing was sent. Everything else "
            "works offline; ask the agent again once you are online.")
 
 
@@ -245,14 +381,15 @@ def check_online():
 
 
 def open_claude_code(sample=None, session=None, request=None, send_if_open=False, remote=None):
-    """Open the user's own Claude Code in Terminal (macOS), connected to this app; elsewhere return the command.
-    request: the first message (otherwise Claude loads the session and waits); with send_if_open it is also typed into
-    a Claude Code window that is already open. On a server the app reaches over SSH, Claude Code runs on the user's
-    computer: the request goes back to the app there (which calls this with remote=its connection)."""
+    """Open the user's own agent (Claude Code or Codex, the setting "agent") in Terminal (macOS) or a console window
+    (Windows), connected to this app; elsewhere return the command. request: the first message (otherwise the agent
+    loads the session and waits); with send_if_open it is also typed into the agent's window that is already open. On a
+    server the app reaches over SSH, the agent runs on the user's computer: the request goes back to the app there
+    (which calls this with remote=its connection)."""
     if remote is None and os.environ.get("STAGENT_REMOTE") == "1":
         return {"remote": True, "args": {"sample": sample, "session": session, "request": request,
                                          "send_if_open": send_if_open}}
-    if request:  # (a request the agent cannot get: said here, not left to Claude Code's window)
+    if request:  # (a request the agent cannot get: said here, not left to the agent's window)
         check_online()
     prompt = None
     if session:
@@ -264,38 +401,41 @@ def open_claude_code(sample=None, session=None, request=None, send_if_open=False
     if prompt:
         prompt = prompt.replace("'", "\u2019")  # it is passed in single quotes to the shell
     send = prompt if (send_if_open and request) else None
+    a = agent()
     cmd, ws = claude_code_command(prompt, remote)
+    exe = agent_path(a)
     if osutil.WINDOWS:
-        return _open_windows(ws, prompt, claude_code_path(), send) | {"command": cmd}
+        return _open_windows(ws, prompt, exe, send) | {"command": cmd}
     if platform.system() != "Darwin":
-        return {"opened": False, "command": cmd}
-    script = ws / "start_claude.command"
-    exe = claude_code_path()
-    # the prompt goes first: --mcp-config takes several values and would swallow it
-    args = (f"'{prompt}' " if prompt else "") + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
+        return {"opened": False, "command": cmd, "agent": a}
+    script = ws / f"start_{a}.command"
+    if a == "codex":
+        args = " ".join(_sh_arg(x) for x in codex_args(ws)) + (f" '{prompt}'" if prompt else "")
+    else:  # the prompt goes first: --mcp-config takes several values and would swallow it
+        args = (f"'{prompt}' " if prompt else "") + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     body = ["#!/bin/zsh -il", f'cd "{ws}"']  # interactive login shell: the same PATH as the user's Terminal
     if exe:
         body.append(f'exec "{exe}" {args}')
     else:
-        body += ['if ! command -v claude >/dev/null 2>&1; then',
-                 '  echo "Claude Code was not found. Install it (https://docs.claude.com/en/docs/claude-code/setup),"',
-                 '  echo "log in once with your own Claude account, then press the button in the app again."',
+        body += [f'if ! command -v {a} >/dev/null 2>&1; then',
+                 f'  echo "{AGENTS[a]} was not found. {INSTALL[a]},"',
+                 '  echo "then press the button in the app again."',
                  '  read -r; exit 1',
                  'fi',
-                 f'exec claude {args}']
+                 f'exec {a} {args}']
     script.write_text("\n".join(body) + "\n", encoding="utf-8")
     script.chmod(0o755)
-    focus, tab = ws / "focus_claude.applescript", ws / "claude_tab.txt"
+    focus, tab = ws / "focus_claude.applescript", _rec(ws, a, "tab")
     focus.write_text(FOCUS_SCRIPT, encoding="utf-8")
     tty = tab.read_text(encoding="utf-8").strip() if tab.exists() else ""
-    r = subprocess.run(["osascript", str(focus), tty, str(script), TAB_TITLE, send or ""], capture_output=True,
+    r = subprocess.run(["osascript", str(focus), tty, str(script), _title(a), send or ""], capture_output=True,
                        text=True, check=False)
     out = r.stdout.strip().split(" ", 1)
     if r.returncode != 0 or len(out) < 2:  # e.g. the user did not allow the app to control Terminal
         subprocess.run(["open", "-a", "Terminal", str(script)], check=False)
-        return {"opened": True, "reused": False, "command": cmd, "claude_code": exe}
+        return {"opened": True, "reused": False, "command": cmd, "claude_code": exe, "agent": a}
     tab.write_text(out[1], encoding="utf-8")
-    return {"opened": True, "reused": out[0] == "existing", "command": cmd, "claude_code": exe}
+    return {"opened": True, "reused": out[0] == "existing", "command": cmd, "claude_code": exe, "agent": a}
 
 
 # Close the window of the Terminal tab on theTTY once nothing runs in it any more (Claude Code was ended first);
@@ -322,12 +462,14 @@ end run
 
 
 def close_claude_code(wait=3.0):
-    """When the app quits: end the Claude Code it opened in Terminal (each workspace records its tab's tty) and close
-    that window. Only processes named claude / node on that tty are ended, so a tab reused for something else stays."""
+    """When the app quits: end the agents (Claude Code, Codex) it opened in Terminal (each workspace records its tabs'
+    ttys) and close their windows. Only processes named claude / node / codex on that tty are ended, so a tab reused
+    for something else stays."""
     import signal
     if osutil.WINDOWS:  # the console windows the app opened (their whole process tree: cmd, claude, node)
         done = []
-        for rec in sorted(config.HOME.glob("claude_workspace*/claude_console.txt")):
+        for rec in sorted([*config.HOME.glob("claude_workspace*/claude_console.txt"),
+                           *config.HOME.glob("claude_workspace*/codex_console.txt")]):
             pid = rec.read_text(encoding="utf-8").strip()
             rec.unlink(missing_ok=True)
             if pid.isdigit() and osutil.pid_alive(int(pid)):
@@ -337,14 +479,14 @@ def close_claude_code(wait=3.0):
     if platform.system() != "Darwin":
         return []
     done = []
-    for tab in sorted(config.HOME.glob("claude_workspace*/claude_tab.txt")):
+    for tab in sorted([*config.HOME.glob("claude_workspace*/claude_tab.txt"), *config.HOME.glob("claude_workspace*/codex_tab.txt")]):
         tty = tab.read_text(encoding="utf-8").strip()
         tab.unlink(missing_ok=True)
         if not tty.startswith("/dev/tty"):
             continue
         ps = subprocess.run(["ps", "-t", tty[len("/dev/"):], "-o", "pid=,comm="], capture_output=True, text=True).stdout
         pids = [int(l.split(None, 1)[0]) for l in ps.splitlines()
-                if len(l.split(None, 1)) == 2 and Path(l.split(None, 1)[1].strip()).name in ("claude", "node")]
+                if len(l.split(None, 1)) == 2 and Path(l.split(None, 1)[1].strip()).name in ("claude", "node", "codex")]
         for pid in pids:
             try:
                 os.kill(pid, signal.SIGTERM)

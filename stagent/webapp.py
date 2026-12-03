@@ -926,9 +926,10 @@ def desktop_mode():
 
 
 def api_config(req):
-    """The built-in chat box (Claude Code CLI) is only for the server viewer; the desktop app connects to the user's
-    own Claude Code instead."""
-    return _json({"chat": not desktop_mode() and shutil.which("claude") is not None, "desktop": desktop_mode(),
+    """The built-in chat box (Claude Code's or Codex's command line, the agent chosen on this computer) is only for the
+    server viewer; the desktop app connects to the user's own agent instead."""
+    return _json({"chat": not desktop_mode() and claudelink.agent_path() is not None, "desktop": desktop_mode(),
+                  "agent": claudelink.agent(), "agent_name": claudelink.agent_name(),
                   "home": str(config.HOME), "platform": sys.platform, "build": config.build(),
                   "version": __import__("stagent").__version__,
                   "remote": os.environ.get("STAGENT_REMOTE") == "1", "host": platform.node()})
@@ -1033,13 +1034,14 @@ def api_agent_activity(req):
 
 
 async def api_claude_model(req: Request):
-    """{model}: the model of Claude Code (opened by the app on this computer) and of the chat box: fable, opus,
-    sonnet, haiku (each the latest of its family), or "" for Claude Code's own default."""
+    """{model, agent}: the agent (claude: Claude Code, codex: Codex) the app opens on this computer and its chat box
+    uses, and Claude Code's model: fable, opus, sonnet, haiku (each the latest of its family), or "" for its own
+    default (Codex: the model of the user's own Codex settings)."""
     try:
         b = await req.json()
         if not isinstance(b, dict):
             raise ValueError("send {\"model\": ...}")
-        return _json(claudelink.set_model(b.get("model")))
+        return _json(claudelink.set_model(b.get("model"), b.get("agent")))
     except ValueError as e:   # (a JSON error is a ValueError too)
         return _json({"error": str(e)}, 400)
 
@@ -3255,6 +3257,7 @@ def _about(sizes=True):
                   "data_folder_source": config.HOME_SOURCE, "data_folder_next": config.read_settings().get("data_folder"),
                   "n_samples": n_samples, "n_annotations": n_sessions,
                   "data_size_mb": round(size / 2 ** 20) if sizes else None,  # None: not counted (a bug report)
+                  "agent": claudelink.agent(), "codex": claudelink.codex_path(),
                   "claude_code": claudelink.claude_code_path(), "claude_workspace": str(claudelink.workspace()),
                   "claude_connection": claudelink.mcp_seen(),
                   "libraries": {k: ver(k) for k in ("numpy", "scipy", "scikit-learn", "igraph", "pywebview", "mcp")}}
@@ -5052,47 +5055,102 @@ any types the panel cannot resolve, in the language named in the request (type n
 
 async def api_markers_draft(req: Request):
     if desktop_mode():
-        return _json({"error": "ask Claude in Claude Code to draft the list"}, 400)
+        return _json({"error": f"ask the agent ({claudelink.agent_name()}) to draft the list"}, 400)
     b = await req.json()
     instr = (b.get("instructions") or "").strip() or "Draft a complete list for this tissue."
     current = (b.get("current") or "").strip()
     prompt = f"Tissue / context: {b.get('context') or 'see the request'}.{language_line(b.get('instructions'))}\nRequest: {instr}"
     if current:
         prompt += f"\nStart from this existing list and revise it:\n```\n{current}\n```"
-    args = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "",
-            "--mcp-config", str(CHAT_MCP), "--strict-mcp-config",
-            "--allowedTools", "mcp__stagent__get_panel_genes mcp__stagent__check_marker_list mcp__stagent__organ_marker_draft",
-            "--append-system-prompt", DRAFT_PROMPT] + claudelink.model_args()   # the model chosen in the app (Claude Code's default if none)
+    args = _agent_args(prompt, DRAFT_PROMPT, allowed=["get_panel_genes", "check_marker_list", "organ_marker_draft"])
 
     async def stream():
-        proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.PIPE, limit=2 ** 24)
-        texts = []
-        async for line in proc.stdout:
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if e.get("type") == "assistant":
-                for c in e["message"].get("content", []):
-                    if c.get("type") == "text" and c["text"].strip():
-                        texts.append(c["text"])
-                    elif c.get("type") == "tool_use":
-                        yield json.dumps({"kind": "tool", "name": c["name"].split("__")[-1]}) + "\n"
-        await proc.wait()
+        texts, err = [], ""
+        async for ev in _agent_events(args):
+            if ev["kind"] == "text":
+                texts.append(ev["text"])
+            elif ev["kind"] == "tool":
+                yield json.dumps(ev) + "\n"
+            elif ev["kind"] == "end":
+                err = ev["stderr"]
         full = "\n".join(texts)
         block = full.split("```markers", 1)
         if len(block) == 2:
             yield json.dumps({"kind": "text", "text": block[0].strip()}) + "\n"
             yield json.dumps({"kind": "markers", "text": block[1].split("```", 1)[0].strip("\n")}) + "\n"
         else:
-            err = (await proc.stderr.read()).decode(errors="replace")[-600:]
-            yield json.dumps({"kind": "error", "text": full[-800:] or err or "no marker list returned"}) + "\n"
+            yield json.dumps({"kind": "error", "text": full[-800:] or err[-600:] or "no marker list returned"}) + "\n"
         yield json.dumps({"kind": "done"}) + "\n"
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
-# ---------------- chat bridge to Claude Code ----------------
+# ---------------- the agent's command line, for the chat box and the marker list draft (server viewer) ----------------
+def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=None):
+    """The command line of the agent chosen on this computer (claudelink.agent), connected to this app's MCP server
+    over HTTP, with no tools but stagent's: Claude Code in print mode (allowed: the only stagent tools; blocked: tools
+    left out; resume / new_id: its conversation), or Codex's exec (its conversation resumed by its thread id)."""
+    if claudelink.agent() == "codex":
+        tv = claudelink.toml_value
+        url = json.loads(CHAT_MCP.read_text(encoding="utf-8"))["mcpServers"]["stagent"]["url"]
+        args = [claudelink.agent_path() or "codex", "exec", "--json", "--skip-git-repo-check",
+                "-c", "approval_policy='never'", "-c", "sandbox_mode='read-only'",
+                "-c", f"mcp_servers.stagent.url={tv(url)}",
+                "-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
+                "-c", f"mcp_servers.stagent.tool_timeout_sec={claudelink.CODEX_TOOL_TIMEOUT_S}",
+                "-c", f"developer_instructions={tv(system)}"]
+        if allowed:
+            args += ["-c", f"mcp_servers.stagent.enabled_tools={tv(list(allowed))}"]
+        if blocked:
+            args += ["-c", f"mcp_servers.stagent.disabled_tools={tv(list(blocked))}"]
+        return args + (["resume", resume] if resume else []) + [prompt]
+    args = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "",
+            "--mcp-config", str(CHAT_MCP), "--strict-mcp-config",
+            "--allowedTools", " ".join(f"mcp__stagent__{t}" for t in allowed) if allowed else "mcp__stagent"]
+    if blocked:
+        args += ["--disallowedTools", " ".join(f"mcp__stagent__{t}" for t in blocked)]
+    args += ["--append-system-prompt", system] + claudelink.model_args()  # the model chosen in the app (its default if none)
+    if resume:
+        args += ["--resume", resume]
+    elif new_id:
+        args += ["--session-id", new_id]
+    return args
+
+
+async def _agent_events(args):
+    """Run the agent's command line and turn its JSON lines into {"kind": "text" | "tool" | "error" | "thread", ...},
+    then {"kind": "end", "returncode", "stderr"} (Claude Code's stream-json or Codex's exec --json)."""
+    proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdin=asyncio.subprocess.DEVNULL,
+                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                limit=2 ** 24)
+    err_task = asyncio.ensure_future(proc.stderr.read())  # (read alongside: a full stderr pipe would stall the agent)
+    async for line in proc.stdout:
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        t, it = e.get("type"), e.get("item") or {}
+        if t == "assistant":  # Claude Code
+            for c in e["message"].get("content", []):
+                if c.get("type") == "text" and c["text"].strip():
+                    yield {"kind": "text", "text": c["text"]}
+                elif c.get("type") == "tool_use":
+                    yield {"kind": "tool", "name": c["name"].split("__")[-1]}
+        elif t == "result" and e.get("is_error"):
+            yield {"kind": "error", "text": str(e.get("result"))}
+        elif t == "thread.started":  # Codex
+            yield {"kind": "thread", "id": e.get("thread_id")}
+        elif t == "item.started" and it.get("type") == "mcp_tool_call":
+            yield {"kind": "tool", "name": str(it.get("tool") or "")}
+        elif t == "item.completed" and it.get("type") == "agent_message" and str(it.get("text") or "").strip():
+            yield {"kind": "text", "text": it["text"]}
+        elif t in ("turn.failed", "error"):
+            yield {"kind": "error", "text": str((e.get("error") or {}).get("message") or e.get("message") or e)}
+    err = (await err_task).decode(errors="replace")
+    await proc.wait()
+    yield {"kind": "end", "returncode": proc.returncode, "stderr": err}
+
+
+# ---------------- chat bridge to the agent ----------------
 SYSTEM_PROMPT = """You are the annotation assistant inside the stagent web viewer.
 The user looks at their sample on the H&E with cells colored by type and types into a chat box.
 The active session is {sid} (sample {sample}). It is already loaded: never call start_session,
@@ -5170,40 +5228,34 @@ async def api_chat(req: Request):
     prompt = " ".join(ctx) + language_line(msg) + "\n\nUser: " + msg
     meta_p = s.dir / "chat_meta.json"
     meta = json.load(open(meta_p)) if meta_p.exists() else {}
-    args = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "",
-            "--mcp-config", str(CHAT_MCP), "--strict-mcp-config", "--allowedTools", "mcp__stagent",
-            "--disallowedTools", " ".join(f"mcp__stagent__{t}" for t in BLOCKED),
-            "--append-system-prompt", SYSTEM_PROMPT.format(sid=sid, sample=s.sample_id)] + claudelink.model_args()
-    if meta.get("claude_session"):
-        args += ["--resume", meta["claude_session"]]
+    system = SYSTEM_PROMPT.format(sid=sid, sample=s.sample_id)
+    codex = claudelink.agent() == "codex"
+    if codex:  # (its thread id comes with its first answer)
+        args = _agent_args(prompt, system, blocked=BLOCKED, resume=meta.get("codex_session"))
     else:
-        meta["claude_session"] = str(uuid.uuid4())
-        args += ["--session-id", meta["claude_session"]]
-        dump_json(meta, meta_p)
+        new = None
+        if not meta.get("claude_session"):
+            meta["claude_session"] = new = str(uuid.uuid4())
+            dump_json(meta, meta_p)
+        args = _agent_args(prompt, system, blocked=BLOCKED, resume=None if new else meta["claude_session"], new_id=new)
     s._append("chat.jsonl", {"role": "user", "text": msg, "version": s.versions()[-1]})
 
     async def stream():
-        proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.PIPE, limit=2 ** 24)
-        texts = []
-        async for line in proc.stdout:
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if e.get("type") == "assistant":
-                for c in e["message"].get("content", []):
-                    if c.get("type") == "text" and c["text"].strip():
-                        texts.append(c["text"])
-                        yield json.dumps({"kind": "text", "text": c["text"]}) + "\n"
-                    elif c.get("type") == "tool_use":
-                        yield json.dumps({"kind": "tool", "name": c["name"].split("__")[-1]}) + "\n"
-            elif e.get("type") == "result" and e.get("is_error"):
-                yield json.dumps({"kind": "error", "text": str(e.get("result"))}) + "\n"
-        err = (await proc.stderr.read()).decode(errors="replace")
-        await proc.wait()
-        if proc.returncode and not texts:
-            yield json.dumps({"kind": "error", "text": err[-800:] or f"claude exited with {proc.returncode}"}) + "\n"
+        texts, end = [], {}
+        async for ev in _agent_events(args):
+            if ev["kind"] == "thread":
+                if codex and ev.get("id") and meta.get("codex_session") != ev["id"]:
+                    meta["codex_session"] = ev["id"]
+                    dump_json(meta, meta_p)
+            elif ev["kind"] == "end":
+                end = ev
+            else:
+                if ev["kind"] == "text":
+                    texts.append(ev["text"])
+                yield json.dumps(ev) + "\n"
+        if end.get("returncode") and not texts:
+            yield json.dumps({"kind": "error", "text": end.get("stderr", "")[-800:] or
+                              f"{claudelink.agent()} exited with {end.get('returncode')}"}) + "\n"
         s._append("chat.jsonl", {"role": "assistant", "text": "\n\n".join(texts), "version": s.versions()[-1]})
         yield json.dumps({"kind": "done", "version": s.versions()[-1]}) + "\n"
     return StreamingResponse(stream(), media_type="application/x-ndjson")

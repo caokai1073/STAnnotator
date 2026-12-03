@@ -181,6 +181,52 @@ def _chat_box_ids():
     return {i for i in ids if i}
 
 
+def _codex_dir():
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def _codex_chat_ids():
+    ids = set()
+    if config.SESSIONS.is_dir():
+        for f in [*config.SESSIONS.glob("*/chat_meta.json"), *config.SESSIONS.glob("*/chat_archive/*_chat_meta.json")]:
+            try:
+                ids.add(json.loads(f.read_text(encoding="utf-8")).get("codex_session"))
+            except (OSError, ValueError):
+                continue
+    return {i for i in ids if i}
+
+
+def _codex_transcripts(since):
+    """Codex's conversations touched since then that are the app's: those started in Ask Agent's workspaces (each
+    file's first line names its working folder), and the chat box's own (by id) in the app's folder."""
+    base = _codex_dir() / "sessions"
+    if not base.is_dir():
+        return []
+    spaces = {}
+    for folder in sorted(config.HOME.glob("claude_workspace*")):
+        for p in dict.fromkeys([str(Path(folder).absolute()), str(Path(folder).resolve())]):
+            spaces[p] = Path(folder).name
+    root = {str(Path(config.ROOT).absolute()), str(Path(config.ROOT).resolve())}
+    box = None
+    out = []
+    for f in base.rglob("rollout-*.jsonl"):
+        try:
+            if f.stat().st_mtime < since:
+                continue
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                meta = (json.loads(fh.readline()) or {}).get("payload") or {}
+        except (OSError, ValueError):
+            continue
+        cwd = str(meta.get("cwd") or "")
+        if cwd in spaces:
+            out.append((f, f"agent/codex/{spaces[cwd]}/{f.name}"))
+        elif cwd in root:
+            box = _codex_chat_ids() if box is None else box
+            if str(meta.get("id") or meta.get("session_id") or "") in box:
+                out.append((f, f"agent/codex/chat_box/{f.name}"))
+    return out
+
+
 def transcripts(since):
     """Conversation files touched since then, newest first: (path, name in the report). Ask Agent's workspaces hold
     only the app's conversations, so all of them count; the chat box runs in the app's own folder, which (run from
@@ -202,15 +248,24 @@ def transcripts(since):
                     out.append((f, f"agent/{tag}/{rel.as_posix()}"))
             except OSError:
                 continue
+    out += _codex_transcripts(since)
     return sorted(out, key=lambda x: -x[0].stat().st_mtime)
 
 
+_ACCOUNT_KEYS = re.compile(r"(^|_)(user|account)_id$")  # (Codex's first line names the user's ChatGPT account)
+
+
 def _drop_images(o):
-    """Images the tools showed the agent (figures, H&E views) are large and not needed to follow a conversation."""
+    """Images the tools showed the agent (figures, H&E views) are large and not needed to follow a conversation
+    (Claude Code: {"type": "image", "source": ...}; Codex: data URLs and base64 data); account ids are left out."""
     if isinstance(o, dict):
         if o.get("type") == "image" and isinstance(o.get("source"), dict):
             return {"type": "image", "source": {"type": "omitted from the report"}}
-        return {k: _drop_images(v) for k, v in o.items()}
+        if o.get("type") == "image" and isinstance(o.get("data"), str) and len(o["data"]) > 200:
+            return {k: v for k, v in o.items() if k != "data"} | {"data": "omitted from the report"}
+        return {k: _drop_images(v) for k, v in o.items() if not _ACCOUNT_KEYS.search(str(k))}
+    if isinstance(o, str) and o.startswith("data:image/") and len(o) > 200:
+        return "data:image omitted from the report"
     if isinstance(o, list):
         return [_drop_images(v) for v in o]
     return o
@@ -241,7 +296,7 @@ def _text_size(path):
         n = 0
         with open(path, "rb") as f:
             for line in f:
-                if b'"image"' in line:
+                if b'"image"' in line or b"data:image/" in line:
                     try:
                         n += len(json.dumps(_drop_images(json.loads(line)), ensure_ascii=False).encode()) + 1
                         continue
