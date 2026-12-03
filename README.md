@@ -26,9 +26,11 @@ and comparisons across regions, slices and conditions, with an AI agent at your 
 - **Review**: the agent reviews one part of the analysis, checks its own advice against the data, and keeps
   only what holds up.
 
-The agent is your own [Claude Code](https://code.claude.com/docs/en/setup), with your own Claude account: a Claude plan
-that includes Claude Code (Pro or higher; the free plan does not). Setting it up, step by step:
-[docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md).
+The agent is your own [Claude Code](https://code.claude.com/docs/en/setup), with your own Claude account (a Claude plan
+that includes Claude Code: Pro or higher; the free plan does not), or your own
+[Codex](https://developers.openai.com/codex), with your own ChatGPT account; choose it beside **Agent**. Setting it
+up, step by step: [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md) or [docs/CODEX.md](docs/CODEX.md). (The agent's reviews
+were developed and evaluated with Claude Code.)
 Your images and expression data stay on your computer (or your server).
 
 Three ways to run it:
@@ -44,8 +46,8 @@ Three ways to run it:
 **You need**
 - A Mac with Apple silicon (macOS 14+) or a PC with Windows 10 / 11 (x64), and 8 GB of RAM or more. Linux: install
   from source.
-- Claude Code, installed and logged in once (`claude` works in Terminal, or in PowerShell on Windows):
-  [step by step](docs/CLAUDE_CODE.md).
+- Claude Code or Codex, installed and logged in once (`claude` or `codex` works in Terminal, or in PowerShell on
+  Windows): step by step for [Claude Code](docs/CLAUDE_CODE.md) or [Codex](docs/CODEX.md).
 
 **Install the app on a Mac**
 
@@ -61,8 +63,8 @@ and run it. It contains everything; no Python needed.
 - Choose where to install (any drive; for your user without administrator rights, or for all users) and, the first
   time, where to keep the data (samples and annotations; **Change data folder** in About moves it later).
 - The installer is not signed yet: if Windows SmartScreen stops it, click **More info → Run anyway**.
-- Start **STAnnotator** from the Start menu or the desktop shortcut. **Agent** opens Claude Code in its own
-  console window.
+- Start **STAnnotator** from the Start menu or the desktop shortcut. **Agent** opens the agent (Claude Code or
+  Codex) in its own console window.
 - Uninstalling removes the program only; the data and the settings stay.
 
 **Or install from source** (Linux, developers):
@@ -78,7 +80,7 @@ uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -e ".[ap
 
 ## B. Remote server over SSH
 
-Data and computation stay on the server; your computer shows the window and runs Claude Code. Nothing is copied
+Data and computation stay on the server; your computer shows the window and runs the agent. Nothing is copied
 to your computer except what you export.
 
 **On the server** (Linux or macOS; no window, no root):
@@ -93,7 +95,7 @@ Use the same version as the app on your computer. Data goes to `~/stagent` on th
 folder when connecting.
 
 **On your computer**
-- The app (section A) and Claude Code, logged in.
+- The app (section A) and Claude Code or Codex, logged in.
 - SSH login to the server **without a password prompt** (the app cannot type one):
   ```bash
   ssh-keygen -t ed25519            # once, if you have no key
@@ -114,7 +116,7 @@ folder when connecting.
 then **Test** and **Connect**. The app reconnects by itself at the next start; **Use this computer** switches back.
 
 While connected, **Choose…** browses the server's files, **Export** and **Save** download to your computer, and
-**Agent** opens Claude Code here with its tools running on the server. No port is opened on the server: the
+**Agent** opens the agent here with its tools running on the server. No port is opened on the server: the
 window reaches it through an SSH tunnel.
 
 After updating STAnnotator on the server, reconnect once so that the server's viewer restarts with the new version.
@@ -188,7 +190,7 @@ stagent import-xenium --name s1 --xenium cells.parquet cell_feature_matrix.h5 [-
 stagent import --name s1 --h5ad cells.h5ad [--he he.ome.tif --registration reg.csv --section-column donor --section 147328]
 stagent batch manifest.csv --out DIR [--jobs 4]   # many samples without the app (section C)
 stagent viewer              # the viewer in a browser, http://localhost:8765
-stagent mcp                 # the agent's tools, for Claude Code without the app
+stagent mcp                 # the agent's tools, for Claude Code or Codex without the app
 ```
 
 ## Troubleshooting
@@ -200,7 +202,8 @@ stagent mcp                 # the agent's tools, for Claude Code without the app
 - **The app does not open**: see `~/Library/Caches/STAnnotator/app.log` (Windows: `%LOCALAPPDATA%\STAnnotator\app.log`;
   from source: `~/stagent/app.log`), or run
   `stagent app` in Terminal to see the error.
-- **Agent does nothing**: Claude Code must be installed and logged in (`claude` works in Terminal or PowerShell).
+- **Agent does nothing**: the agent chosen beside **Agent** must be installed and logged in (`claude` or `codex` works
+  in Terminal or PowerShell).
 - **Server: Test fails**: `ssh user@server` must log in without a password, and the command path must be right
   (`ssh user@server ~/STAnnotator/.venv/bin/stagent remote-serve --check` prints JSON).
 - **Few cells on the H&E**: check the registration file and that cell coordinates are in micrometers.
