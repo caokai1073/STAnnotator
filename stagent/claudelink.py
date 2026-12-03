@@ -32,7 +32,7 @@ def _find(name, windows_dirs=(), shell=True):
         extra += [str(Path(os.environ.get(v, "")) / sub) for v, sub in (("APPDATA", "npm"), *windows_dirs)
                   if os.environ.get(v)]
     extra += sorted(glob.glob(str(Path.home() / ".nvm" / "versions" / "node" / "*" / "bin")), reverse=True)
-    hit = shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", "")] + extra))
+    hit = shutil.which(name, path=os.pathsep.join([osutil.fresh_path()] + extra))  # (Windows: one installed since the app started too)
     if hit or platform.system() != "Darwin" or (not shell and name not in _shell_found):
         return hit
     if name not in _shell_found:
@@ -326,7 +326,9 @@ def _open_windows(ws, prompt, exe, send=None):
     body.append(line)
     script = ws / f"start_{a}.cmd"
     script.write_text("\r\n".join(body) + "\r\n", encoding="utf-8")
-    p = subprocess.Popen(["cmd.exe", "/k", str(script)], cwd=str(ws), creationflags=subprocess.CREATE_NEW_CONSOLE)
+    # the PATH of a new terminal: an agent (or Node.js for npm's codex.cmd) installed since the app started is found
+    env = dict(os.environ, PATH=osutil.fresh_path())
+    p = subprocess.Popen(["cmd.exe", "/k", str(script)], cwd=str(ws), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
     rec.write_text(str(p.pid), encoding="utf-8")
     return {"opened": True, "reused": running, "continued": running, "console": True, "claude_code": exe, "agent": a}
 

@@ -5163,7 +5163,7 @@ async def _agent_events(args, key=None):
     annotation it works for (kept in _AGENT_PROCS while it runs)."""
     proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdin=asyncio.subprocess.DEVNULL,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                                                limit=2 ** 24)
+                                                limit=2 ** 24, env=dict(os.environ, PATH=osutil.fresh_path()))
     if key:
         _AGENT_PROCS.setdefault(key, set()).add(proc)
     try:

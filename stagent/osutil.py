@@ -227,6 +227,39 @@ def locked(f, wait=None):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def fresh_path(current=None, read=None):
+    """Windows: the PATH a new terminal would get now (the system's then the user's, from the registry), with the
+    entries of the running process's PATH after them. A program installed while the app runs (Node.js and npm's
+    codex, Claude Code) puts its folder there; Windows does not pass it to programs already running, so the app and
+    the agent windows it opens would not find it, nor npm's codex.cmd find node, until the app restarts. Elsewhere,
+    or when the registry cannot be read: the current PATH. read(root, key): the registry's Path (for tests)."""
+    current = os.environ.get("PATH", "") if current is None else current
+    if not WINDOWS and read is None:
+        return current
+    if read is None:
+        def read(root, key):
+            import winreg
+            with winreg.OpenKey(getattr(winreg, root), key) as k:
+                v, kind = winreg.QueryValueEx(k, "Path")
+            return winreg.ExpandEnvironmentStrings(v) if kind == winreg.REG_EXPAND_SZ else v
+    parts = []
+    for root, key in (("HKEY_LOCAL_MACHINE", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      ("HKEY_CURRENT_USER", "Environment")):
+        try:
+            parts += [x for x in str(read(root, key) or "").split(";") if x.strip()]
+        except Exception:  # (no such value, no access: that part as before)
+            continue
+    if not parts:
+        return current
+    seen, out = set(), []
+    for x in parts + [x for x in current.split(";") if x.strip()]:  # (Windows' separator, also in tests elsewhere)
+        k = os.path.normcase(os.path.normpath(x.strip()))
+        if k not in seen:
+            seen.add(k)
+            out.append(x.strip())
+    return ";".join(out)
+
+
 def pid_alive(pid):
     """True while process pid runs (never signals it)."""
     try:

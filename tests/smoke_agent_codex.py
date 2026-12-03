@@ -52,6 +52,15 @@ try:
         os.environ["HOME"] = old_home
     assert got and "26.1201.3" in got, got
     print("Codex of an editor's OpenAI extension: found (the newest)")
+    # Windows: the PATH of a new terminal (installed since the app started: Node.js, npm's codex), the old entries after
+    from stagent import osutil
+    BS = chr(92)
+    sysdir, node, npm, old = f"C:{BS}Windows{BS}system32", f"C:{BS}Program Files{BS}nodejs{BS}", f"C:{BS}Users{BS}u{BS}npm", f"C:{BS}old"
+    reg = {"HKEY_LOCAL_MACHINE": f"{sysdir};{node}", "HKEY_CURRENT_USER": npm}
+    fp = osutil.fresh_path(current=f"{sysdir};{old}", read=lambda root, key: reg[root])
+    assert fp.split(";") == [sysdir, node, npm, old], fp
+    assert os.name == "nt" or osutil.fresh_path(current="/usr/bin:/bin") == "/usr/bin:/bin"
+    print("Windows: the PATH from the registry (an agent installed while the app runs is found and runs)")
 
     # 2. the workspace and Codex's command line
     cmd, ws = claudelink.claude_code_command("I am looking at sample s1. Call use_viewer_session to load it.")
