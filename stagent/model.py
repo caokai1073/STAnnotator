@@ -28,6 +28,7 @@ def _gated(fn):
 REF = config.HOME / "reference"  # reference pool (reference mode / benchmarks on the lab server only)
 CAP = 5000
 EPOCHS, BATCH, LR = 6, 8192, 3e-3
+STD_COLUMNS = 1024  # genes at a time for the training matrix's standard deviations (_fit)
 CORRECTION_WEIGHT = 20.0
 MIN_TRAIN = 10  # fewest labeled cells the expression model is trained on (10% of them validate its temperature)
 # fine-tuning from the initial model when the user corrects cells: changes stay local to what was corrected
@@ -189,7 +190,10 @@ def _fit(X, y, T, pi_target, extra_X=None, extra_y=None, progress=None, seed=0, 
 
     G = Xtr.toarray().astype(np.float32, copy=False)  # toarray() is float32 already: no second dense copy
     mu = G.mean(0)
-    sd = G.std(0, ddof=1) + 1e-3
+    sd = np.empty(G.shape[1], np.float32)
+    for a in range(0, G.shape[1], STD_COLUMNS):  # (numpy's std makes a temporary the size of G: 2 GB at 100,000
+        sd[a:a + STD_COLUMNS] = G[:, a:a + STD_COLUMNS].std(0, ddof=1)  # cells x 5,000 genes; column by column the
+    sd += 1e-3                                                          # same numbers to the bit)
     G -= mu
     G /= sd
     bound = 1 / np.sqrt(G.shape[1])
