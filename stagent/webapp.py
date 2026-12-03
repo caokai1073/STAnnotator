@@ -418,9 +418,11 @@ def _counts_key(sample_id):
     return (config.SAMPLES / sample_id / "counts.npz").stat().st_mtime_ns
 
 
-def gene_norm_of(sample_id, gene):
+def gene_norm_of(sample_id, gene, session=None):
     """A gene's normalized expression per cell of a sample, as in the analyses (model.lognorm: ln(1 + transcripts per
-    100 of the cell's transcripts)); 0 where not detected. None when the gene is not in its panel."""
+    100 of the cell's transcripts)); 0 where not detected. None when the gene is not in its panel. session: the
+    annotation shown, whose counts are read through it so that it keeps them (shared_counts alone lets them go as soon
+    as no annotation holds them: every new gene read the whole counts file again, about a second on 190,000 cells)."""
     from .session import panel_genes, shared_counts
     panel = panel_genes(sample_id)
     i = {x.upper(): k for k, x in enumerate(panel)}.get(gene.upper())
@@ -428,7 +430,7 @@ def gene_norm_of(sample_id, gene):
         return None
 
     def make():
-        X = shared_counts(config.SAMPLES / sample_id)
+        X = session.counts if session is not None else shared_counts(config.SAMPLES / sample_id)
         tot = np.asarray(X.sum(1), np.float32).ravel()
         tot[tot == 0] = 1
         c = np.asarray(X[:, i].todense(), np.float32).ravel()
@@ -437,7 +439,7 @@ def gene_norm_of(sample_id, gene):
 
 
 def gene_norm(s, gene):
-    v = gene_norm_of(s.sample_id, gene)
+    v = gene_norm_of(s.sample_id, gene, s)
     if v is None:
         raise ValueError(f"{gene} is not in this sample's gene panel")
     return v
