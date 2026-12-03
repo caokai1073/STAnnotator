@@ -78,7 +78,7 @@ def lognorm_stack(mats):
         L = model.lognorm(m)
         data[a:a + m.nnz] = L.data
         indices[a:a + m.nnz] = m.indices
-        indptr[r:r + m.shape[0]] = m.indptr[:-1] + a
+        indptr[r:r + m.shape[0]] = m.indptr[:-1].astype(idx) + a  # (in the result's type: int32 + a overflowed past 2^31)
         a += m.nnz
         r += m.shape[0]
         del L

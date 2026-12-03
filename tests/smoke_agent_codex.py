@@ -104,6 +104,7 @@ try:
     webapp.CHAT_MCP.write_text(json.dumps({"mcpServers": {"stagent": {"type": "http", "url": "http://127.0.0.1:8799/mcp"}}}))
     a = webapp._agent_args("hello", "SYSTEM", blocked=["list_samples"], resume="T1")
     assert a[1:4] == ["exec", "--json", "--skip-git-repo-check"] and a[-3:] == ["resume", "T1", "hello"], a
+    assert a[a.index("--disable") + 1] == "shell_tool", a  # (the chat box's Codex has no shell, as Claude Code has no tools)
     kv = [a[i + 1] for i, x in enumerate(a) if x == "-c"]
     srv = {}
     for x in kv:

@@ -241,9 +241,11 @@ def _log_calls(manager):
         if tool is None or not isinstance(arguments, dict):
             return
         ps = inspect.signature(tool.fn).parameters
-        if not ps or any(p.kind == p.VAR_KEYWORD for p in ps.values()):
-            return  # (a tool without arguments: what an agent adds changes nothing, e.g. use_viewer_session(session_id))
+        if any(p.kind == p.VAR_KEYWORD for p in ps.values()):
+            return
         extra = [k for k in arguments if k not in ps]
+        if not ps:  # a tool without arguments runs (not a failure in the agent's window), and says what it left out
+            return extra or None
         if extra:
             from mcp.server.fastmcp.exceptions import ToolError
             raise ToolError(f"{name} has no argument {', '.join(map(repr, extra))}: its arguments are "
@@ -254,8 +256,18 @@ def _log_calls(manager):
         t0 = time.time()
         s = _active.get("session")
         try:
-            unknown(name, arguments)
+            ignored = unknown(name, arguments)
             out = await call(name, arguments, *a, **kw)
+            if ignored:  # (e.g. use_viewer_session(session_id=X): the answer is about the annotation the page shows)
+                from mcp.types import TextContent
+                note = TextContent(type="text", text=(
+                    f"Note: {name} takes no arguments; {', '.join(map(repr, ignored))} was ignored. This answer is about "
+                    "what the app shows (the annotation open in the page, its latest version), not what you named: "
+                    "check it before acting on it."))
+                if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], (list, tuple)):
+                    out = ([note, *out[0]], out[1])
+                elif isinstance(out, (list, tuple)):
+                    out = [note, *out]
         except Exception as e:
             import traceback
             cause = e.__cause__ or e  # FastMCP wraps the tool's own exception in a ToolError

@@ -328,6 +328,29 @@ def _file(s):
     return s.dir / "refine.json"
 
 
+_held = __import__("threading").local()
+
+
+def _serial(fn):
+    """fn reads, changes and writes refine.json as one step under a lock on the file (the app and the agent's tool
+    process write it: a Cancel and a proposal arriving together must not undo each other); nested calls hold it once."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(s, *a, **kw):
+        if getattr(_held, "n", 0):
+            return fn(s, *a, **kw)
+        from .osutil import locked
+        s.dir.mkdir(parents=True, exist_ok=True)
+        with open(s.dir / "refine.lock", "a+") as f, locked(f):
+            _held.n = 1
+            try:
+                return fn(s, *a, **kw)
+            finally:
+                _held.n = 0
+    return run
+
+
 def load(s):
     f = _file(s)
     return json.load(open(f, encoding="utf-8")) if f.exists() else {"organ": None, "rounds": []}
@@ -337,6 +360,7 @@ def save(s, st):
     dump_json(st, _file(s), indent=1, default=str)
 
 
+@_serial
 def start_round(s, organ=None):
     """A new round on the annotation's latest version: its report, compared with the round before (if any)."""
     st = load(s)
@@ -359,6 +383,7 @@ def current(s):
     return st, st["rounds"][-1]
 
 
+@_serial
 def mark_asked(s, agent=None):
     """The agent was asked to review the current round (Agent review, or a message of the user). A dismissed round is
     open again (the user asks for a new proposal); an accepted or stopped one stays decided. agent: which one was asked
@@ -379,6 +404,7 @@ def _cancelled(rd):
     return bool(rd.get("cancelled_t")) and float(rd["cancelled_t"]) >= float(rd.get("asked_t") or 0)
 
 
+@_serial
 def cancel(s):
     """The user cancelled the agent's review of the current round (the app ends the agent too): the round no longer
     waits, and a proposal the agent still sends is refused until the round is asked again."""
@@ -443,6 +469,7 @@ def edits_from_text(old, new):
     return adds + moves + sets + removes
 
 
+@_serial
 def add_message(s, who, text):
     st, rd = current(s)
     rd["messages"].append({"from": who, "text": str(text)[:4000], "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
@@ -500,6 +527,7 @@ def _findings(found):
     return out
 
 
+@_serial
 def set_verdict(s, key, verdict):
     """The user's verdict on a finding against the priors: "biology" (real: leave it), "mislabel" (fix the list) or
     None (cleared). Kept for all later rounds; the agent reads them (refine_report) and does not raise a finding the
@@ -522,6 +550,7 @@ def set_verdict(s, key, verdict):
     return v
 
 
+@_serial
 def propose(s, summary, edits, organ=None, questions=None, findings=None, looked_at_image=None):
     """The agent's proposal for the current round: a summary, the edits (each with an id, a reason and the evidence),
     questions for the user and findings against the priors (each the cells, where they lie, the rule, the agent's
@@ -561,6 +590,7 @@ def propose(s, summary, edits, organ=None, questions=None, findings=None, looked
     return rd["proposal"]
 
 
+@_serial
 def accept(s, edit_ids, proposal_time=None):
     """The marker list of the next round: the current one with the chosen edits applied. proposal_time: the time of
     the proposal the user saw (refused when the agent has proposed again since)."""
@@ -584,6 +614,7 @@ def accept(s, edit_ids, proposal_time=None):
     return {"marker_text": text, "warnings": problems, "errors": errors}
 
 
+@_serial
 def decide(s, decision):
     st, rd = current(s)
     if decision not in ("dismissed", "stopped"):

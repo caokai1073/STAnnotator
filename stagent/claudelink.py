@@ -594,6 +594,45 @@ def request_show(sample, session):
     _vfile("viewer_request.json").write_text(json.dumps({"sample": sample, "session": session, "time": time.time()}), encoding="utf-8")
 
 
+# ---------------- what each agent was asked to do (two agents open at once must not do the same thing) ----------------
+AGENT_TASK_S = 30 * 60  # a task not finished this long after it was asked counts as given up (an agent that stopped)
+
+
+def _tasks_file():
+    return _vfile("agent_tasks.json")
+
+
+def tasks():
+    try:
+        return json.loads(_tasks_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def task_start(key, agent, label, **info):
+    """Note that agent (claude / codex) was asked to do task key (e.g. "refine:<annotation>"), label saying what."""
+    t = tasks()
+    now = time.time()
+    t = {k: v for k, v in t.items() if now - float(v.get("time") or 0) < AGENT_TASK_S}  # (old ones go)
+    t[key] = {"agent": agent, "label": label, "time": now, **info}
+    try:
+        _tasks_file().write_text(json.dumps(t), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def task_busy(key, agent, running):
+    """The task key when another agent than agent was asked to do it and is still at it (running(task) says so, and it
+    was asked less than AGENT_TASK_S ago), else None."""
+    t = tasks().get(key)
+    if not t or t.get("agent") == agent or time.time() - float(t.get("time") or 0) >= AGENT_TASK_S:
+        return None
+    try:
+        return t if running(t) else None
+    except Exception:
+        return None
+
+
 def note_activity(kind, sample, what):
     """What the agent is doing now (its tools say so), for the app's status line: e.g. kind "align", the sample and the
     step. The tools may run in Claude Code's own process: kept in a file of the data folder."""

@@ -145,7 +145,8 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
     """Sub-clusters of one type: size, genes that set each apart, and where it lies (distance to the epithelium,
     regions, how strongly its cells neighbor each other)."""
     r, types, lin = _lineage(s, version)
-    members = list((s.type_groups or {}).get(cell_type) or [cell_type])  # (a group of the list: all its types' cells)
+    # a cell type as itself; a group of the list (not a type): all its types' cells
+    members = [cell_type] if cell_type in set(types) else list((s.type_groups or {}).get(cell_type) or [cell_type])
     mask = np.isin(types, members)
     rows = np.where(mask)[0]
     if len(rows) < 100:

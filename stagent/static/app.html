@@ -4618,7 +4618,7 @@ $("rvGo").onclick = async () => {
 };
 async function askClaudeReview(scope = "annotation") {  // the agent reviews one part; the panel follows its checked advice
   if (!st.desktop && !st.chatAvailable) return;
-  const r = await post("/api/claude/review", { session: st.sid, scope });
+  const r = await agentPost("/api/claude/review", { session: st.sid, scope });
   if (!r.needed) return;
   if (r.message && st.chatAvailable) { $("input").value = r.message; send(); }
   else if (r.claude_code) toast((r.claude_code.reused ? "The agent is reviewing" : "The agent is opening to review") + (scope === "annotation" && r.unchecked ? " the candidates on the H&E" : ` the ${scope}`), 5000);
@@ -4935,7 +4935,9 @@ $("busyStop").onclick = async () => {
   try {
     const r = await post(`/api/s/${sid}/refine/cancel`, {});
     if (r && r.agent_here === false && native() && native().close_claude) await closeLocalAgent();
-    toast("Cancelled: the agent was stopped. Agent review asks it again.", 6000);
+    const stopped = !r || r.agent_here === false || r.ended > 0;  // (on a server the app here ends it)
+    toast(stopped ? "Cancelled: the agent was stopped. Agent review asks it again."
+      : "Cancelled: no proposal is taken now (no agent window of the app was open to stop). Agent review asks again.", 6000);
   } catch (e) { toast(`Could not cancel: ${e.message}`, 6000); }
   rfPoll();
 };
@@ -5167,6 +5169,18 @@ $("rfPrior").onclick = async () => {  // the Prior window, on the organ chosen h
   try { await prLoad(rfOrgan()); } catch (e) { $("rfErr").textContent = e.message; return; }
   $("prDlg").showModal(); prShow(PR.view);
 };
+async function agentPost(path, data) {  // a request the agent is asked to do: with the agent chosen; when the other agent
+  // is still at the same task, say so: wait (nothing sent), or ask anyway (it stopped)
+  try { return await post(path, { ...data, agent: st.agent }); }
+  catch (e) {
+    const busy = e.body && e.body.agent_busy;
+    if (!busy) throw e;
+    const go = confirm(`${busy.name} is still ${busy.label} (asked ${busy.minutes} min ago).\n\nTo avoid conflicting changes, ` +
+      `wait until it is done, or Cancel it first.\n\nOK: ask ${busy.asking} anyway (only if ${busy.name} has stopped). Cancel: wait.`);
+    if (!go) throw Object.assign(new Error(`Waiting for ${busy.name} to finish`), { waiting: true });
+    return await post(path, { ...data, agent: st.agent, force: true });
+  }
+}
 async function closeLocalAgent() {  // working on a server: the app on this computer ends the agent the review was asked of
   try { await native().close_claude(RF.askedAgent || st.agent); }
   catch (e) { try { await native().close_claude(); } catch (e2) { /* (closed already) */ } }  // (an app here from before: both)
@@ -5189,7 +5203,7 @@ $("rfAsk").onclick = async () => {
   $("rfErr").textContent = "";
   busyAgent();  // (at once: nothing else meanwhile)
   const token = RF.asking = (RF.asking || 0) + 1; RF.askedAgent = st.agent;  // (Cancel ends this one only)
-  try { const r = await post(`/api/s/${RF.sid}/refine/ask`, { organ: rfOrgan(), message: $("rfText").value.trim() }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
+  try { const r = await agentPost(`/api/s/${RF.sid}/refine/ask`, { organ: rfOrgan(), message: $("rfText").value.trim() }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };
 $("rfSend").onclick = async () => {
@@ -5199,7 +5213,7 @@ $("rfSend").onclick = async () => {
   $("rfErr").textContent = "";
   busyAgent();
   const token = RF.asking = (RF.asking || 0) + 1; RF.askedAgent = st.agent;  // (Cancel ends this one only)
-  try { const r = await post(`/api/s/${RF.sid}/refine/message`, { text }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
+  try { const r = await agentPost(`/api/s/${RF.sid}/refine/message`, { text }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };
 $("rfAccept").onclick = async () => {
@@ -5700,7 +5714,7 @@ async function afterPlacement(msg) {  // the sample's image or cell positions ch
 async function alignWith(ids, again) {  // again: the image is already placed (Align again)
   if (alignBusy()) { toast("An alignment is running: wait for it to end", 5000); return; }
   try {
-    const r = await post("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid, again: !!again });
+    const r = await agentPost("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid, again: !!again });
     if (r.message && st.chatAvailable) { $("imDlg").close(); $("input").value = r.message; send(); }
     else if (r.claude_code) toast((ids.length > 1 ? `The agent aligns ${ids.length} samples, one after the other` : r.claude_code.reused ? "The agent is aligning the image" : "The agent is opening to align the image") +
       (st.reviewMode === "auto" ? "; each alignment is applied when done" : "; you accept each alignment in its review window"), 8000);

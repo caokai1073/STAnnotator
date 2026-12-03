@@ -253,6 +253,7 @@ def transcripts(since):
 
 
 _ACCOUNT_KEYS = re.compile(r"(^|_)(user|account)_id$")  # (Codex's first line names the user's ChatGPT account)
+_PRIVATE_KEYS = {"git", "user_instructions"}  # (Codex: the folder's git remote and the user's own AGENTS.md instructions)
 
 
 def _drop_images(o):
@@ -263,9 +264,11 @@ def _drop_images(o):
             return {"type": "image", "source": {"type": "omitted from the report"}}
         if o.get("type") == "image" and isinstance(o.get("data"), str) and len(o["data"]) > 200:
             return {k: v for k, v in o.items() if k != "data"} | {"data": "omitted from the report"}
-        return {k: _drop_images(v) for k, v in o.items() if not _ACCOUNT_KEYS.search(str(k))}
+        return {k: _drop_images(v) for k, v in o.items() if not _ACCOUNT_KEYS.search(str(k)) and k not in _PRIVATE_KEYS}
     if isinstance(o, str) and o.startswith("data:image/") and len(o) > 200:
         return "data:image omitted from the report"
+    if isinstance(o, str) and ("<user_instructions>" in o or o.lstrip().startswith("# AGENTS.md instructions")):
+        return "the user's own agent instructions (AGENTS.md), omitted from the report"
     if isinstance(o, list):
         return [_drop_images(v) for v in o]
     return o

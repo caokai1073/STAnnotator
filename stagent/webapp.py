@@ -1169,6 +1169,10 @@ async def api_refine_ask(req: Request):
     try:
         await asyncio.to_thread(_agent_online)  # (offline: nothing recorded as asked, the words stay in the box)
         st, rd = iterate.current(s)
+        busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {rd['n']} of this annotation (Refine)",
+                           lambda t: iterate.awaiting(s))
+        if busy is not None:
+            return busy
         organ = (b.get("organ") or "").strip()
         if organ:
             st["organ"] = organ
@@ -1180,7 +1184,7 @@ async def api_refine_ask(req: Request):
     except ValueError as e:
         return _json({"error": str(e)}, 400)
     user = f"I wrote: \"{msg}\" (this comes first). " if msg else ""
-    iterate.mark_asked(s, claudelink.agent())
+    iterate.mark_asked(s, _chosen_agent(b))
     return _json({"round": rd} | _ask_claude(s, REFINE_REQUEST.format(
         sid=s.id, n=rd["n"], user=user, organ=_refine_organ_line(iterate.load(s), rd["report"]["organ"]),
         image=_refine_image_line(s))))
@@ -1216,8 +1220,12 @@ async def api_refine_start(req: Request):
                 await asyncio.to_thread(_agent_online)
             except claudelink.Offline as e:  # (the round is made; the agent is asked later)
                 return _json(out | {"offline": str(e)})
+            busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {rd['n']} of this annotation (Refine)",
+                               lambda t: iterate.awaiting(s))
+            if busy is not None:
+                return busy
             user = (f"I wrote: \"{b['message'].strip()}\" (this comes first). " if (b.get("message") or "").strip() else "")
-            iterate.mark_asked(s, claudelink.agent())
+            iterate.mark_asked(s, _chosen_agent(b))
             out |= _ask_claude(s, REFINE_REQUEST.format(sid=s.id, n=rd["n"], user=user,
                                                         organ=_refine_organ_line(iterate.load(s), rd["report"]["organ"]),
                                                         image=_refine_image_line(s)))
@@ -1240,10 +1248,14 @@ async def api_refine_message(req: Request):
         return _json({"error": "write something first"}, 400)
     try:
         await asyncio.to_thread(_agent_online)
+        busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {iterate.current(s)[1]['n']} of this annotation (Refine)",
+                           lambda t: iterate.awaiting(s))
+        if busy is not None:
+            return busy
         rd = iterate.add_message(s, "user", text)
     except ValueError as e:
         return _json({"error": str(e)}, 400)
-    iterate.mark_asked(s, claudelink.agent())
+    iterate.mark_asked(s, _chosen_agent(b))
     return _json({"round": rd} | _ask_claude(s, REFINE_REPLY.format(sid=s.id, n=rd["n"], text=text.replace('"', "'"))))
 
 
@@ -1347,6 +1359,40 @@ def _agent_online():
         claudelink.check_online()
 
 
+def _chosen_agent(b):
+    """The agent the page asks with (it knows it on a server, where the agent runs on the user's computer), else this
+    computer's."""
+    return b.get("agent") if b.get("agent") in claudelink.AGENTS else claudelink.agent()
+
+
+def _agent_busy(b, key, label, running, **info):
+    """Before asking the agent (the one chosen: b["agent"] from the page, which knows it on a server, else this
+    computer's) to do task key: a 409 when the other agent was asked the same and is still at it (b["force"]: ask
+    anyway, e.g. the other stopped); else the task is noted for this agent and None returned."""
+    agent = _chosen_agent(b)
+    if not b.get("force"):
+        t = claudelink.task_busy(key, agent, running)
+        if t is not None:
+            mins = max(1, round((time.time() - float(t["time"])) / 60))
+            other = claudelink.AGENTS.get(t["agent"], t["agent"])
+            return _json({"error": f"{other} is still {t['label']} (asked {mins} min ago). Wait until it is done, or "
+                                   f"Cancel it first: two agents doing the same would make conflicting changes.",
+                          "agent_busy": {"agent": t["agent"], "name": other, "label": t["label"], "minutes": mins,
+                                         "asking": claudelink.AGENTS[agent]}}, 409)
+    claudelink.task_start(key, agent, label, **info)
+    return None
+
+
+def _align_running(sample):
+    """An agent asked to align sample is still at it: no alignment proposed for it since it was asked."""
+    from . import proposals
+
+    def running(t):
+        return not any(r.get("tool") == "apply_alignment" and r.get("sample_id") == sample and
+                       float(r.get("created") or 0) >= float(t["time"]) for r in proposals.all(limit=200))
+    return running
+
+
 def _ask_claude(s, text):
     """Send a request to the user's Claude Code (desktop app) or hand it to the server viewer's chat box."""
     if not desktop_mode():
@@ -1393,6 +1439,10 @@ async def api_claude_review(req: Request):
         return _json({"error": f"unknown scope {scope!r}"}, 400)
     v = s.state()["version"]
     label = advice.SCOPES[scope]["label"]
+    busy = _agent_busy(b, f"review:{s.id}:{scope}", f"reviewing the {label.lower()} of this annotation (Review)",
+                       lambda t: advice.status(s, scope)["preparing"])
+    if busy is not None:
+        return busy
     parts = []
     if scope == "annotation":
         st = claudereview.status(s)
@@ -4605,6 +4655,11 @@ async def api_claude_align(req: Request):
     b = await req.json()
     many = [x for x in (b.get("samples") or []) if isinstance(x, str)]
     sample = many[0] if many else b["sample"]
+    for x in (many or [sample]):  # (each sample: another agent may still be aligning it)
+        busy = _agent_busy(b, f"align:{x}", f"aligning {_sample_label(x)} to its image (Align with Agent)",
+                           _align_running(x))
+        if busy is not None:
+            return busy
     text = (ALIGN_MANY.format(samples=", ".join(many)) if len(many) > 1
             else (ALIGN_AGAIN if b.get("again") else ALIGN_REQUEST).format(sample=sample))
     if not desktop_mode():
@@ -5132,6 +5187,7 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
         tv = claudelink.toml_value
         url = json.loads(CHAT_MCP.read_text(encoding="utf-8"))["mcpServers"]["stagent"]["url"]
         args = [claudelink.agent_path() or "codex", "exec", "--json", "--skip-git-repo-check",
+                "--disable", "shell_tool",  # (no shell: only stagent's tools, as Claude Code's --tools "" leaves it)
                 "-c", "approval_policy='never'", "-c", "sandbox_mode='read-only'",
                 "-c", f"mcp_servers.stagent.url={tv(url)}",
                 "-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
