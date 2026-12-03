@@ -4903,8 +4903,8 @@ async function busyTick() {
   // the agent: until its proposal arrives (asked of the server, not of the window)
   const waited = (Date.now() - BUSY.t0) / 1000;
   $("busyStage").textContent = `waiting ${busyClock()}` + (waited > RF_WAIT_S ? ` · no proposal after 10 minutes: look at the ${agentName()} window ` +
-    "(an error there: no internet, not logged in, its limit reached), then Stop waiting and click Agent review again" : "");
-  $("busyStop").hidden = false; setLabel($("busyStop"), "Stop waiting");  // (from the start: e.g. the agent was stopped in its window)
+    "(an error there: no internet, not logged in, its limit reached), then Cancel and click Agent review again" : "");
+  $("busyStop").hidden = false; setLabel($("busyStop"), "Cancel");  // (at any time: the agent is stopped too)
   if (!BUSY.asked || BUSY.polling || Math.round(waited) % 3) return;  // (asked: the request reached the server)
   BUSY.polling = true;
   try {
@@ -4921,13 +4921,21 @@ function busyAgent(asked = false, waitedS = 0) {  // waitedS: how long the agent
   const rd = rfRound(); BUSY.sid = RF.sid; BUSY.asked = asked;
   busyShow("agent", `The agent is reviewing round ${rd ? rd.n : ""}`,
            "Its edits and findings appear in the Refine window when it is done (a few minutes). You can follow it in " +
-           (st.desktop ? `its ${agentName()} window.` : "the chat column."));
+           (st.desktop ? `its ${agentName()} window.` : "the chat column.") + " Cancel stops the agent.");
   if (waitedS > 0) { BUSY.t0 = Date.now() - waitedS * 1000; busyTick(); }  // (reopened: the 10 minutes count from the request)
 }
 $("busyDlg").addEventListener("cancel", (e) => e.preventDefault());  // (Esc does not close it)
-$("busyStop").onclick = () => {
+$("busyStop").onclick = async () => {
   if (BUSY.kind === "annotate") { const ps = $("annotate").nextElementSibling; if (ps && ps.classList.contains("pstop")) ps.click(); return; }
-  busyHide("Stopped waiting: the agent may still answer; its proposal then appears in the Refine window");
+  // Cancel: the round no longer waits and the agent is stopped (the app ends the agent it opened; working on a
+  // server, the app on this computer does, where the agent runs); a proposal it still sends is refused
+  const sid = BUSY.sid;
+  busyHide();
+  try {
+    const r = await post(`/api/s/${sid}/refine/cancel`, {});
+    if (r && r.agent_here === false && native() && native().close_claude) { try { await native().close_claude(); } catch (e) { /* (closed already) */ } }
+    toast("Cancelled: the agent was stopped. Agent review asks it again.", 6000);
+  } catch (e) { toast(`Could not cancel: ${e.message}`, 6000); }
   rfPoll();
 };
 async function rfOpen(from) {
@@ -5135,7 +5143,10 @@ function rfRender() {
   const applied = prev && prev.decision === "accepted" ? `Round ${prev.n}: ${prev.accepted.length} edit${prev.accepted.length === 1 ? "" : "s"} applied (${prev.accepted.join(", ")}). ` : "";
   eb.querySelectorAll("details").forEach((d, i) => { d.dataset.k = d.dataset.k || `d${i}`; if (opened.has(d.dataset.k)) d.open = true; });
   eb.scrollTop = keepTop;  // (a redraw keeps the place the user scrolled to)
-  $("rfEditsHint").textContent = !P ? applied + (r.awaiting || rd.messages.some((m) => m.from === "user") ? "The agent is reviewing this round…" : "This round has not been sent to the agent yet: click Agent review.")
+  $("rfEditsHint").textContent = !P ? applied + (r.awaiting ? "The agent is reviewing this round…"
+    : rd.cancelled_t && rd.cancelled_t >= (rd.asked_t || 0) ? "Cancelled: click Agent review to ask the agent again."
+    : rd.asked ? "The agent answered without edits (see its message): write to it, or click Agent review."
+    : "This round has not been sent to the agent yet: click Agent review.")
     : !P.edits.length ? "The agent proposes no edit (see its message)." : rd.decision === "accepted" ? `Accepted: ${rd.accepted.join(", ")}` :
     rd.decision === "dismissed" ? "Dismissed: write to the agent and ask again" : (P.check || []).length ? `The edited list: ${P.check.slice(0, 3).join("; ")}` : "Untick what you do not want, then Accept.";
   $("rfAccept").hidden = !(P && P.edits.length && !rd.decision);

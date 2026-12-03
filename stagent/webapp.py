@@ -1256,6 +1256,33 @@ async def api_refine_decide(req: Request):
         return _json({"error": str(e)}, 400)
 
 
+async def api_refine_cancel(req: Request):
+    """Cancel in the waiting window: the agent's review of the current round is cancelled (iterate.cancel) and the
+    agent stopped: the desktop app on this computer ends the agent it opened (its window closes); the server viewer's
+    chat ends the agent's run for this annotation. Working on a server, the agent runs on the user's computer: the
+    page has the app there end it (agent_here: false)."""
+    from . import iterate
+    s = review_app._session(req.path_params["sid"])
+    try:
+        rd = iterate.cancel(s)
+    except ValueError as e:
+        return _json({"error": str(e)}, 400)
+    here = os.environ.get("STAGENT_REMOTE") != "1"
+    ended = []
+    if desktop_mode() and here:
+        try:
+            ended = claudelink.close_claude_code()
+        except Exception as e:  # (the round is cancelled all the same: a late proposal is refused)
+            print(f"could not end the agent: {e}", flush=True)
+    for p in list(_AGENT_PROCS.get(s.id, ())):  # the chat box's run (server viewer)
+        try:
+            p.terminate()
+            ended.append(p.pid)
+        except ProcessLookupError:
+            pass
+    return _json({"cancelled": True, "round": rd["n"], "agent_here": here, "ended": len(ended)})
+
+
 async def api_refine_finding(req: Request):
     """{key, verdict: biology | mislabel | null}: the user's verdict on a finding of the agent against the priors."""
     from . import iterate
@@ -5116,12 +5143,27 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
     return args
 
 
-async def _agent_events(args):
+_AGENT_PROCS: dict = {}  # annotation id -> the chat box's agent processes running for it (Cancel ends them)
+
+
+async def _agent_events(args, key=None):
     """Run the agent's command line and turn its JSON lines into {"kind": "text" | "tool" | "error" | "thread", ...},
-    then {"kind": "end", "returncode", "stderr"} (Claude Code's stream-json or Codex's exec --json)."""
+    then {"kind": "end", "returncode", "stderr"} (Claude Code's stream-json or Codex's exec --json). key: the
+    annotation it works for (kept in _AGENT_PROCS while it runs)."""
     proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdin=asyncio.subprocess.DEVNULL,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                                                 limit=2 ** 24)
+    if key:
+        _AGENT_PROCS.setdefault(key, set()).add(proc)
+    try:
+        async for ev in _agent_lines(proc):
+            yield ev
+    finally:
+        if key:
+            _AGENT_PROCS.get(key, set()).discard(proc)
+
+
+async def _agent_lines(proc):
     err_task = asyncio.ensure_future(proc.stderr.read())  # (read alongside: a full stderr pipe would stall the agent)
     async for line in proc.stdout:
         try:
@@ -5242,7 +5284,7 @@ async def api_chat(req: Request):
 
     async def stream():
         texts, end = [], {}
-        async for ev in _agent_events(args):
+        async for ev in _agent_events(args, key=sid):
             if ev["kind"] == "thread":
                 if codex and ev.get("id") and meta.get("codex_session") != ev["id"]:
                     meta["codex_session"] = ev["id"]
@@ -5338,6 +5380,7 @@ def build_app(port):
         Route("/api/s/{sid}/refine/ask", api_refine_ask, methods=["POST"]),
         Route("/api/s/{sid}/refine/message", api_refine_message, methods=["POST"]),
         Route("/api/s/{sid}/refine/decide", api_refine_decide, methods=["POST"]),
+        Route("/api/s/{sid}/refine/cancel", api_refine_cancel, methods=["POST"]),
         Route("/api/s/{sid}/refine/finding", api_refine_finding, methods=["POST"]),
         Route("/api/s/{sid}/refine/finding_fig", api_refine_finding_fig),
         Route("/api/sample/{sample}/priors/accept", api_sample_priors_accept, methods=["POST"]),

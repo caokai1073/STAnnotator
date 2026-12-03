@@ -371,14 +371,29 @@ def mark_asked(s):
     save(s, st)
 
 
+def _cancelled(rd):
+    """The user cancelled the agent's review after it was last asked (Cancel in the app)."""
+    return bool(rd.get("cancelled_t")) and float(rd["cancelled_t"]) >= float(rd.get("asked_t") or 0)
+
+
+def cancel(s):
+    """The user cancelled the agent's review of the current round (the app ends the agent too): the round no longer
+    waits, and a proposal the agent still sends is refused until the round is asked again."""
+    st, rd = current(s)
+    rd["cancelled_t"] = time.time()
+    save(s, st)
+    return rd
+
+
 def awaiting(s):
-    """Whether the current round waits for the agent's proposal: asked, not decided, nothing proposed since."""
+    """Whether the current round waits for the agent's proposal: asked, not decided or cancelled, nothing proposed
+    since."""
     try:
         st, rd = current(s)
     except ValueError:
         return False
     p = rd.get("proposal") or {}
-    if not rd.get("asked") or rd.get("decision"):
+    if not rd.get("asked") or rd.get("decision") or _cancelled(rd):
         return False
     if "asked_t" in rd:
         return float(p.get("t") or 0) <= float(rd["asked_t"])
@@ -509,6 +524,9 @@ def propose(s, summary, edits, organ=None, questions=None, findings=None, looked
     st, rd = current(s)
     if rd.get("decision") in ("accepted", "stopped"):
         raise ValueError(f"round {rd['n']} is already {rd['decision']}")
+    if _cancelled(rd):
+        raise ValueError(f"the user cancelled your review of round {rd['n']} (Cancel in the app): stop working on it; "
+                         "no proposal is taken until they click Agent review again")
     rd["decision"], rd["accepted"] = None, []  # (a dismissed round gets a new proposal)
     clean = []
     for i, e in enumerate(edits or []):
