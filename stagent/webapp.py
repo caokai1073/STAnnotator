@@ -1170,13 +1170,12 @@ async def api_refine_ask(req: Request):
         await asyncio.to_thread(_agent_online)  # (offline: nothing recorded as asked, the words stay in the box)
         st, rd = iterate.current(s)
         busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {rd['n']} of this annotation (Refine)",
-                           lambda t: iterate.awaiting(s))
+                           lambda t: iterate.awaiting(s), cancel=True)
         if busy is not None:
             return busy
         organ = (b.get("organ") or "").strip()
         if organ:
-            st["organ"] = organ
-            iterate.save(s, st)
+            iterate.set_organ(s, organ)  # (under the refine file's lock: not over a proposal written meanwhile)
             hetissue._remember_organ(s.sample_id, organ)
         msg = (b.get("message") or "").strip()
         if msg:
@@ -1221,7 +1220,7 @@ async def api_refine_start(req: Request):
             except claudelink.Offline as e:  # (the round is made; the agent is asked later)
                 return _json(out | {"offline": str(e)})
             busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {rd['n']} of this annotation (Refine)",
-                               lambda t: iterate.awaiting(s))
+                               lambda t: iterate.awaiting(s), cancel=True)
             if busy is not None:
                 return busy
             user = (f"I wrote: \"{b['message'].strip()}\" (this comes first). " if (b.get("message") or "").strip() else "")
@@ -1249,7 +1248,7 @@ async def api_refine_message(req: Request):
     try:
         await asyncio.to_thread(_agent_online)
         busy = _agent_busy(b, f"refine:{s.id}", f"reviewing round {iterate.current(s)[1]['n']} of this annotation (Refine)",
-                           lambda t: iterate.awaiting(s))
+                           lambda t: iterate.awaiting(s), cancel=True)
         if busy is not None:
             return busy
         rd = iterate.add_message(s, "user", text)
@@ -1365,21 +1364,24 @@ def _chosen_agent(b):
     return b.get("agent") if b.get("agent") in claudelink.AGENTS else claudelink.agent()
 
 
-def _agent_busy(b, key, label, running, **info):
+def _agent_busy(b, key, label, running, start=True, cancel=False):
     """Before asking the agent (the one chosen: b["agent"] from the page, which knows it on a server, else this
     computer's) to do task key: a 409 when the other agent was asked the same and is still at it (b["force"]: ask
-    anyway, e.g. the other stopped); else the task is noted for this agent and None returned."""
+    anyway, e.g. the other stopped); else None, and with start the task is noted for this agent (start=False: only
+    checked, noted later with claudelink.task_start when the agent is really asked). cancel: the app can Cancel it."""
     agent = _chosen_agent(b)
     if not b.get("force"):
         t = claudelink.task_busy(key, agent, running)
         if t is not None:
             mins = max(1, round((time.time() - float(t["time"])) / 60))
             other = claudelink.AGENTS.get(t["agent"], t["agent"])
-            return _json({"error": f"{other} is still {t['label']} (asked {mins} min ago). Wait until it is done, or "
-                                   f"Cancel it first: two agents doing the same would make conflicting changes.",
+            return _json({"error": f"{other} is still {t['label']} (asked {mins} min ago). Wait until it is done"
+                                   + (", or Cancel it first" if cancel else "") +
+                                   ": two agents doing the same would make conflicting changes.",
                           "agent_busy": {"agent": t["agent"], "name": other, "label": t["label"], "minutes": mins,
-                                         "asking": claudelink.AGENTS[agent]}}, 409)
-    claudelink.task_start(key, agent, label, **info)
+                                         "asking": claudelink.AGENTS[agent], "cancel": cancel}}, 409)
+    if start:
+        claudelink.task_start(key, agent, label)
     return None
 
 
@@ -1388,9 +1390,18 @@ def _align_running(sample):
     from . import proposals
 
     def running(t):
-        return not any(r.get("tool") == "apply_alignment" and r.get("sample_id") == sample and
-                       float(r.get("created") or 0) >= float(t["time"]) for r in proposals.all(limit=200))
+        if any(r.get("tool") == "apply_alignment" and r.get("sample_id") == sample and
+               float(r.get("created") or 0) >= float(t["time"]) for r in proposals.all(limit=200)):
+            return False
+        # (it may keep the placement and propose nothing, e.g. Align again: done when its alignment tools have been
+        # quiet for ALIGN_QUIET_S)
+        act = claudelink.activity()
+        last = float(act.get("time") or 0) if act.get("kind") == "align" and act.get("sample") == sample else 0
+        return time.time() - max(last, float(t["time"])) < ALIGN_QUIET_S
     return running
+
+
+ALIGN_QUIET_S = 10 * 60
 
 
 def _ask_claude(s, text):
@@ -1439,8 +1450,8 @@ async def api_claude_review(req: Request):
         return _json({"error": f"unknown scope {scope!r}"}, 400)
     v = s.state()["version"]
     label = advice.SCOPES[scope]["label"]
-    busy = _agent_busy(b, f"review:{s.id}:{scope}", f"reviewing the {label.lower()} of this annotation (Review)",
-                       lambda t: advice.status(s, scope)["preparing"])
+    rkey, rlabel = f"review:{s.id}:{scope}", f"reviewing the {label.lower()} of this annotation (Review)"
+    busy = _agent_busy(b, rkey, rlabel, lambda t: advice.status(s, scope)["preparing"], start=False)
     if busy is not None:
         return busy
     parts = []
@@ -1472,6 +1483,7 @@ async def api_claude_review(req: Request):
                     print(f"registration map of {sample_id}: {e}")
             threading.Thread(target=scan, daemon=True).start()
     text = " ".join(parts) + REVIEW_END
+    claudelink.task_start(rkey, _chosen_agent(b), rlabel)  # (asked now: not on the paths above that ask nothing)
     return _json({"needed": True, **_ask_claude(s, text), **claudereview.status(s), "advice": advice.status(s, scope)})
 
 
@@ -4655,11 +4667,12 @@ async def api_claude_align(req: Request):
     b = await req.json()
     many = [x for x in (b.get("samples") or []) if isinstance(x, str)]
     sample = many[0] if many else b["sample"]
-    for x in (many or [sample]):  # (each sample: another agent may still be aligning it)
-        busy = _agent_busy(b, f"align:{x}", f"aligning {_sample_label(x)} to its image (Align with Agent)",
-                           _align_running(x))
+    for x in (many or [sample]):  # (each sample: another agent may still be aligning it; all checked, then noted)
+        busy = _agent_busy(b, f"align:{x}", "", _align_running(x), start=False)
         if busy is not None:
             return busy
+    for x in (many or [sample]):
+        claudelink.task_start(f"align:{x}", _chosen_agent(b), f"aligning {_sample_label(x)} to its image (Align with Agent)")
     text = (ALIGN_MANY.format(samples=", ".join(many)) if len(many) > 1
             else (ALIGN_AGAIN if b.get("again") else ALIGN_REQUEST).format(sample=sample))
     if not desktop_mode():
@@ -5187,7 +5200,7 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
         tv = claudelink.toml_value
         url = json.loads(CHAT_MCP.read_text(encoding="utf-8"))["mcpServers"]["stagent"]["url"]
         args = [claudelink.agent_path() or "codex", "exec", "--json", "--skip-git-repo-check",
-                "--disable", "shell_tool",  # (no shell: only stagent's tools, as Claude Code's --tools "" leaves it)
+                "-c", "features.shell_tool=false",  # (no shell: only stagent's tools, as Claude Code's --tools "" leaves it)
                 "-c", "approval_policy='never'", "-c", "sandbox_mode='read-only'",
                 "-c", f"mcp_servers.stagent.url={tv(url)}",
                 "-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
@@ -5211,6 +5224,13 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
     return args
 
 
+def _agent_env():
+    """The environment of the chat box's agent: Windows' fresh PATH (an agent installed since the app started), the
+    process's PATH elsewhere; none set when there is none."""
+    p = osutil.fresh_path()
+    return dict(os.environ, **({"PATH": p} if p else {}))
+
+
 _AGENT_PROCS: dict = {}  # annotation id -> the chat box's agent processes running for it (Cancel ends them)
 
 
@@ -5220,7 +5240,7 @@ async def _agent_events(args, key=None):
     annotation it works for (kept in _AGENT_PROCS while it runs)."""
     proc = await asyncio.create_subprocess_exec(*args, cwd=str(config.ROOT), stdin=asyncio.subprocess.DEVNULL,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                                                limit=2 ** 24, env=dict(os.environ, PATH=osutil.fresh_path()))
+                                                limit=2 ** 24, env=_agent_env())
     if key:
         _AGENT_PROCS.setdefault(key, set()).add(proc)
     try:

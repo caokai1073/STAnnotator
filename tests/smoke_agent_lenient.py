@@ -73,8 +73,11 @@ try:
     assert err and "has no argument 'color_by'" in err and "color, scope" in err, err
     out, err = call("show_area", {"tile": "B2"})
     assert err and "has no argument 'tile'" in err and "area" in err, err
-    out, err = call("list_samples", {"session_id": "x"})  # (a tool without arguments: an added one changes nothing)
+    out, err = call("list_samples", {"session_id": "x"})  # (a tool without arguments: it runs and says what it left out)
     assert err is None, err
+    blocks, structured = (out if isinstance(out, tuple) else (out, None))
+    assert "'session_id' was ignored" in blocks[0].text, blocks[0].text
+    assert structured is None or "'session_id' was ignored" in str(structured.get("result", "")), structured
     print("an unknown argument (color_by, tile): refused with the tool's own arguments; added to a tool without any: ignored")
     print("ok")
 finally:

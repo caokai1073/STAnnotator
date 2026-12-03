@@ -6,7 +6,7 @@ The viewer and the MCP server (started by Claude) are separate processes. They s
 folder: viewer.json (what the viewer shows: port, sample, session) and viewer_request.json (a session the agent
 asks the viewer to show).
 """
-import glob, json, os, platform, re, shutil, subprocess, time
+import glob, json, os, platform, re, shutil, subprocess, sys, time
 from pathlib import Path
 from . import config, osutil
 
@@ -63,8 +63,13 @@ def codex_path(shell=True):
 def _codex_of_extension():
     """The codex of the newest OpenAI extension (openai.chatgpt-<version>-<platform>) of VS Code, Cursor or Windsurf."""
     found = []
+    system = {"darwin": "darwin", "win32": "win32"}.get(sys.platform, "linux")
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
     for editor in (".vscode", ".vscode-insiders", ".cursor", ".windsurf", ".vscode-server"):
         for d in glob.glob(str(Path.home() / editor / "extensions" / "openai.chatgpt-*")):
+            m = re.search(r"-(darwin|linux|win32|alpine)-(x64|arm64|armhf)$", d)
+            if m and (m.group(1) != system or m.group(2) != arch):  # (a home shared by machines of other kinds)
+                continue
             for exe in glob.glob(os.path.join(d, "bin", "*", "codex.exe" if osutil.WINDOWS else "codex")):
                 if os.access(exe, os.X_OK):
                     found.append(exe)

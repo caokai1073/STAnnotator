@@ -360,13 +360,26 @@ def save(s, st):
     dump_json(st, _file(s), indent=1, default=str)
 
 
-@_serial
 def start_round(s, organ=None):
-    """A new round on the annotation's latest version: its report, compared with the round before (if any)."""
+    """A new round on the annotation's latest version: its report, compared with the round before (if any). The
+    report (seconds on a large sample) is made before the refine file is locked."""
+    return _append_round(s, report(s), organ)
+
+
+@_serial
+def set_organ(s, organ):
+    """The organ the user confirmed (Agent review)."""
+    st = load(s)
+    st["organ"] = organ
+    save(s, st)
+    return st
+
+
+@_serial
+def _append_round(s, rep, organ=None):
     st = load(s)
     if organ:
         st["organ"] = organ
-    rep = report(s)
     if st["rounds"] and st["rounds"][-1].get("report"):
         rep["changes"] = changes(st["rounds"][-1]["report"], rep)
     st["rounds"].append({"n": len(st["rounds"]) + 1, "session": s.id, "version": rep["version"],

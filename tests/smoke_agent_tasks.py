@@ -58,6 +58,21 @@ try:
     assert r.status_code == 200, r.text
     print("Align with Agent: the other agent waits until the first one proposed an alignment")
 
+    # several samples at once: all checked before any is noted (s2 busy with Codex: s1 is not noted for Claude Code)
+    importer.import_sample("s2", os.path.join(EX, "cadinu_merfish_D0_m3a_1_slice_2.h5ad"), progress=lambda *a: None)
+    assert c.post("/api/claude/align", json={"sample": "s2", "agent": "codex"}).status_code == 200
+    r = c.post("/api/claude/align", json={"sample": "s1", "samples": ["s1", "s2"], "agent": "claude"})
+    assert r.status_code == 409 and claudelink.tasks()["align:s1"]["agent"] == "codex", (r.text, claudelink.tasks())
+    # an agent that proposes nothing (Align again: it may keep the placement): done once its align steps are quiet
+    t = claudelink.tasks()
+    t["align:s2"]["time"] = time.time() - webapp.ALIGN_QUIET_S - 5
+    claudelink._tasks_file().write_text(json.dumps(t))
+    claudelink.note_activity("align", "s2", "looking")  # (a step just now: still at it)
+    assert claudelink.task_busy("align:s2", "claude", webapp._align_running("s2")) is not None
+    a = claudelink.activity(); a["time"] = time.time() - webapp.ALIGN_QUIET_S - 5
+    claudelink._vfile("agent_activity.json").write_text(json.dumps(a))
+    assert claudelink.task_busy("align:s2", "claude", webapp._align_running("s2")) is None
+    print("Align: several samples all checked before any is noted; an agent quiet for 10 minutes is done")
     # a task asked long ago (the agent stopped without a word) no longer holds the other back
     t = claudelink.tasks()
     t["align:s1"]["time"] = time.time() - claudelink.AGENT_TASK_S - 5

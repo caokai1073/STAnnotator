@@ -260,12 +260,15 @@ def _log_calls(manager):
             out = await call(name, arguments, *a, **kw)
             if ignored:  # (e.g. use_viewer_session(session_id=X): the answer is about the annotation the page shows)
                 from mcp.types import TextContent
-                note = TextContent(type="text", text=(
-                    f"Note: {name} takes no arguments; {', '.join(map(repr, ignored))} was ignored. This answer is about "
-                    "what the app shows (the annotation open in the page, its latest version), not what you named: "
-                    "check it before acting on it."))
+                text = (f"Note: {name} takes no arguments; {', '.join(map(repr, ignored))} was ignored. This is its "
+                        "answer without them (where it is about an annotation: the one open in the page, its latest "
+                        "version), not about what you named: check it before acting on it.")
+                note = TextContent(type="text", text=text)
                 if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], (list, tuple)):
-                    out = ([note, *out[0]], out[1])
+                    st = out[1]  # (the structured result too: some agents read it instead of the text)
+                    if isinstance(st, dict) and isinstance(st.get("result"), str):
+                        st = {**st, "result": text + "\n\n" + st["result"]}
+                    out = ([note, *out[0]], st)
                 elif isinstance(out, (list, tuple)):
                     out = [note, *out]
         except Exception as e:
