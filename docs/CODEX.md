@@ -37,8 +37,14 @@ when a new version is out).
 
 ### Windows
 
-1. Install **Node.js** from [nodejs.org](https://nodejs.org) (the LTS version; the default options). It brings the
-   `npm` command. (Homebrew's `brew` is for Macs only.)
+1. Install **Node.js**, which brings the `npm` command (Homebrew's `brew` is for Macs only). In **PowerShell**:
+
+   ```powershell
+   winget install OpenJS.NodeJS.LTS
+   ```
+
+   Or download the Windows installer of the **LTS** version from [nodejs.org](https://nodejs.org) and run it with the
+   default options.
 2. Open a **new** PowerShell window and run:
 
    ```powershell
