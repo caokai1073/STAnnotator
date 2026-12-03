@@ -37,14 +37,21 @@ when a new version is out).
 
 ### Windows
 
-In **PowerShell**, with Node.js installed:
+1. Install **Node.js** from [nodejs.org](https://nodejs.org) (the LTS version; the default options). It brings the
+   `npm` command. (Homebrew's `brew` is for Macs only.)
+2. Open a **new** PowerShell window and run:
 
-```powershell
-npm install -g @openai/codex
-codex --version
-```
+   ```powershell
+   npm install -g @openai/codex
+   codex --version
+   ```
 
 See [OpenAI's Codex pages](https://developers.openai.com/codex) for other ways to install it on Windows.
+
+### Already using Codex in VS Code or Cursor?
+
+The OpenAI extension of VS Code, Cursor or Windsurf carries the same command-line Codex. When `codex` is not
+installed otherwise, STAnnotator uses the extension's (the newest one), logged in as the extension is.
 
 ### Linux server
 
