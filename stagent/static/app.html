@@ -7196,6 +7196,12 @@ async function syncModel() {  // the agent and its model, kept where the agent r
   try {
     const r = st.remote && appCan ? await native().claude_model() : await api("/api/claude/status");
     st.agent = r.agent || "claude"; st.agentName = st.agent === "codex" ? "Codex" : "Claude Code";
+    // working on a server the agent runs on this computer: an app here from before Codex (it does not say its agent)
+    // cannot open Codex until it is updated
+    const codexOK = !(st.remote && r.agent === undefined), opt = sel.querySelector('option[value="codex"]');
+    opt.disabled = !codexOK;
+    opt.textContent = codexOK ? "Codex" : "Codex (update the app on this computer first)";
+    opt.title = codexOK ? "" : "Working on a server, the agent runs on this computer: the STAnnotator here is older than Codex support (0.2.66). Update it (About → Update), then choose Codex.";
     if (!sel.hidden) sel.value = st.agent === "codex" ? "codex" : (r.model || "");
   } catch (e) { /* (older server) */ }
 }
@@ -7207,7 +7213,10 @@ $("agentModel").onchange = async (e) => {
   try {
     const r = st.remote ? await native().claude_model(m, codex ? "codex" : "claude") : await post("/api/claude/model", { model: m, agent: codex ? "codex" : "claude" });
     if (r && r.error) throw new Error(r.error);
-  } catch (err) { toast(/argument|parameter/i.test(err.message) ? "Update the app on this computer to choose the agent" : err.message, 6000); syncModel(); return; }
+  } catch (err) {
+    toast(/argument|parameter/i.test(err.message) ? "Working on a server, the agent runs on this computer, and the STAnnotator here is older than Codex support (0.2.66): update it (About → Update), then choose Codex" : err.message, 9000);
+    syncModel(); return;
+  }
   await syncModel();
   const other = was && was !== st.agent;
   toast(!st.desktop ? `The chat uses ${name} from your next message` + (other ? ` (${st.agentName}'s own conversation)` : "")
