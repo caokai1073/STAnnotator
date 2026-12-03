@@ -484,6 +484,8 @@ def _findings(found):
     """The agent's findings against the priors, cleaned: {key, cells, where, rule, judgement, evidence}."""
     out = []
     for i, f in enumerate(found or []):
+        if isinstance(f, dict) and not str(f.get("cells") or "").strip() and (f.get("type") or f.get("title")):
+            f = {**f, "cells": f.get("type") or f.get("title")}  # (the type, or the finding's title, as its cells)
         if not isinstance(f, dict) or not str(f.get("cells") or "").strip():
             raise ValueError(f"prior finding {i + 1}: give at least the cells it is about (cells)")
         g = {k: " ".join(str(f.get(k) or "").split())[:600] for k in ("cells", "where", "rule", "evidence")}
@@ -529,7 +531,10 @@ def propose(s, summary, edits, organ=None, questions=None, findings=None, looked
                          "no proposal is taken until they click Agent review again")
     rd["decision"], rd["accepted"] = None, []  # (a dismissed round gets a new proposal)
     clean = []
-    for i, e in enumerate(edits or []):
+    edits = [({"kind": e["op"], **{k: v for k, v in e.items() if k != "op"}} if isinstance(e, dict) and not e.get("kind")
+              and e.get("op") else e) for e in (edits or [])]  # ("op" for "kind", as agents sometimes write it)
+    questions = [(q.get("question") or q.get("text") or json.dumps(q)) if isinstance(q, dict) else q for q in (questions or [])]
+    for i, e in enumerate(edits):
         if e.get("kind") not in EDIT_KINDS:
             raise ValueError(f"edit {i + 1}: kind must be one of {', '.join(EDIT_KINDS)}")
         clean.append({"id": f"E{i + 1}", **{k: e[k] for k in e if k != "id"}})

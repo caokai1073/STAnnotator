@@ -751,8 +751,17 @@ def legend_for(s: Session, version, mode):
 
 
 # ---------------- tiles ----------------
+def _no_sample(sample):
+    """A 404 for a sample that is not there (removed meanwhile: a page still open asks for it), else None."""
+    if "/" in sample or ".." in sample or not (config.SAMPLES / sample / "meta.json").exists():
+        return _json({"error": f"no sample {sample}"}, 404)
+    return None
+
+
 def he_tile(req: Request):
     sid, L = req.path_params["sample"], int(req.path_params["level"])
+    if (gone := _no_sample(sid)) is not None:
+        return gone
     tx, ty = (int(v) for v in req.path_params["xy"].split(".")[0].split("_"))
     v = view(sid)
     try:
@@ -2631,6 +2640,8 @@ def api_projects(req):
 
 
 def api_he_info(req):
+    if (gone := _no_sample(req.path_params["sample"])) is not None:
+        return gone
     v = view(req.path_params["sample"])
     m = importer._meta(req.path_params["sample"])
     return _json({"width": v.W, "height": v.H, "tile_size": TILE, "origin": [v.ox, v.oy], "um_per_px": v.um_per_px,

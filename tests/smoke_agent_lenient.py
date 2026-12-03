@@ -1,0 +1,77 @@
+"""The agent's tools take the argument forms agents were seen to send (usage report dadbc40e, 0.2.65): show_area
+tile ranges "H12-J16" and "F-K 12-16"; highlight as one name or a JSON list in a string (show_area,
+show_tissue_overview); type_structure on a group of the marker list (its types' cells) and, without cell_type, a
+message listing the types; propose_marker_list without summary; propose_refinement with "op" for "kind", questions
+as {"question": ...} and prior findings without "cells" (the type or title used); an argument a tool does not have
+(color_by, tile) refused with the tool's own. Calls go through the MCP server's own argument validation. Runs in a temporary data folder (the example sample)."""
+import asyncio, json, os, shutil, tempfile
+EX = os.path.join(os.path.dirname(__file__), "..", "examples", "cadinu_merfish")
+home = tempfile.mkdtemp(prefix="stagent_lenient_")
+os.environ["STAGENT_HOME"] = home
+os.environ["STAGENT_SETTINGS_DIR"] = os.path.join(home, "cfg")
+from stagent import importer, iterate, mcp_server, plausibility
+from stagent.session import Session
+
+
+def call(tool, args):
+    async def go():
+        return await mcp_server.mcp.call_tool(tool, args)
+    try:
+        return asyncio.run(go()), None
+    except Exception as e:
+        return None, str(e)
+
+
+try:
+    importer.import_sample("s1", os.path.join(EX, "cadinu_merfish_D0_m3a_1_slice_2.h5ad"), progress=lambda *a: None)
+    s = Session.create("s1", "none", method="markers", markers_text=open(os.path.join(EX, "mouse_colon_merfish_markers.txt")).read())
+    s.base(progress=lambda *a: None)
+    s.result()
+    mcp_server._active["session"] = s
+    g = plausibility.scan(s)["grid"]
+    r0, r1, c1 = g["rows"][1], g["rows"][3], min(4, g["nx"])
+    # tile ranges
+    a = plausibility.parse_tiles(g, f"{r0}2:{r1}{c1}")
+    assert plausibility.parse_tiles(g, f"{r0}2-{r1}{c1}") == a == plausibility.parse_tiles(g, f"{r0}-{r1} 2-{c1}")
+    try:
+        plausibility.parse_tiles(g, "ZZ99")
+        raise AssertionError("an unknown tile was accepted")
+    except ValueError:
+        pass
+    out, err = call("show_area", {"area": f"{r0}-{r1} 2-{c1}", "highlight": '["Epithelial", "Fibroblasts"]'})
+    assert err is None, err
+    out, err = call("show_tissue_overview", {"highlight": "Epithelial"})
+    assert err is None, err
+    print("show_area: tile ranges 'B2-D4' and 'B-D 2-4'; highlight as one name or a JSON list in a string")
+    # type_structure: a group; and no cell_type
+    groups = {k: v for k, v in (s.type_groups or {}).items() if v}
+    grp = max(groups, key=lambda k: len(groups[k]))
+    out, err = call("type_structure", {"cell_type": grp})
+    assert err is None, err
+    res = json.loads(out[0].text if isinstance(out, list) else out[0][0].text)
+    assert res["n_cells"] >= 100, res.get("n_cells")
+    out, err = call("type_structure", {})
+    assert err and "give cell_type" in err, err
+    print(f"type_structure: the group {grp!r} ({res['n_cells']} cells); without cell_type a list of the types")
+    # propose_marker_list without summary
+    out, err = call("propose_marker_list", {"text": s.scheme["text"]})
+    assert err is None or "summary" not in err, err
+    # propose_refinement: op, question dicts, findings without cells
+    iterate.start_round(s)
+    iterate.mark_asked(s)
+    t = list(s.types)[1]
+    rec = iterate.propose(s, "x", [{"op": "add_marker", "type": t, "marker": f"{s.panel[0]}+", "reason": "r"}],
+                          questions=[{"question": "Is this tissue healthy?"}],
+                          findings=[{"title": f"{t} in the wrong place", "rule": "R1", "evidence": "e"}])
+    assert rec["edits"][0]["kind"] == "add_marker" and rec["questions"] == ["Is this tissue healthy?"]
+    assert rec["findings"][0]["cells"] == f"{t} in the wrong place", rec["findings"]
+    print("propose_refinement: 'op' for 'kind', questions as objects, findings without 'cells'")
+    # an argument a tool does not have: told with the tool's own (FastMCP dropped it silently: the default ran)
+    out, err = call("show_embedding", {"color_by": "leiden"})
+    assert err and "has no argument 'color_by'" in err and "color, scope" in err, err
+    out, err = call("show_area", {"tile": "B2"})
+    assert err and "has no argument 'tile'" in err and "area" in err, err
+    print("an unknown argument (color_by, tile): refused with the tool's own arguments")
+    print("ok")
+finally:
+    shutil.rmtree(home, ignore_errors=True)

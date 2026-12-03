@@ -233,11 +233,28 @@ def _log_calls(manager):
     import time
     call = manager.call_tool
 
+    def unknown(name, arguments):
+        """An argument the tool does not have (FastMCP drops it silently, so the tool ran on its defaults: an agent
+        wrote color_by for color and got the default figure, again and again): told at once, with the tool's own."""
+        import inspect
+        tool = manager.get_tool(name) if hasattr(manager, "get_tool") else None
+        if tool is None or not isinstance(arguments, dict):
+            return
+        ps = inspect.signature(tool.fn).parameters
+        if any(p.kind == p.VAR_KEYWORD for p in ps.values()):
+            return
+        extra = [k for k in arguments if k not in ps]
+        if extra:
+            from mcp.server.fastmcp.exceptions import ToolError
+            raise ToolError(f"{name} has no argument {', '.join(map(repr, extra))}: its arguments are "
+                            f"{', '.join(ps) or 'none'}")
+
     async def logged(name, arguments, *a, **kw):
         from . import report
         t0 = time.time()
         s = _active.get("session")
         try:
+            unknown(name, arguments)
             out = await call(name, arguments, *a, **kw)
         except Exception as e:
             import traceback
@@ -1460,7 +1477,7 @@ def refine_report(session_id: Optional[str] = None) -> str:
 
 
 @mcp.tool()
-def propose_refinement(summary: str, edits: list[dict], questions: Optional[list[str]] = None,
+def propose_refinement(summary: str, edits: list[dict], questions: Optional[list[Union[str, dict]]] = None,
                        organ: Optional[str] = None, session_id: Optional[str] = None,
                        prior_findings: Optional[list[dict]] = None) -> str:
     """Your proposal for the current Refine round, shown to the user edit by edit (they accept some and the app
@@ -1522,7 +1539,7 @@ def propose_refinement(summary: str, edits: list[dict], questions: Optional[list
 
 
 @mcp.tool()
-def propose_marker_list(text: str, summary: str) -> str:
+def propose_marker_list(text: str, summary: str = "") -> str:
     """Validate a revised marker list (full text, same format as the current one) and offer it to the user: it
     appears in the viewer's Review panel, from where the user opens it in "Markers..." and annotates again.
     summary: what changed and why, in a few lines. Returns the changed lines. While the user's Refine window waits
@@ -1569,23 +1586,39 @@ def check_plausibility(top: int = 12, version: Optional[int] = None) -> str:
 
 
 @mcp.tool()
-def show_tissue_overview(highlight: Optional[list[str]] = None, version: Optional[int] = None) -> list:
+def show_tissue_overview(highlight: Optional[Union[list[str], str]] = None, version: Optional[int] = None) -> list:
     """Whole sample: H&E with the tile grid (left) and cells colored by lineage with candidate areas (right).
-    highlight: lineages or types to color (others gray), e.g. ["Epithelial"]."""
+    highlight: lineages or types to color (others gray), e.g. ["Epithelial"] (one name alone too)."""
     from . import plausibility
     s = _s()
-    png = plausibility.fig_overview(s, version, highlight)
+    png = plausibility.fig_overview(s, version, _name_list(highlight))
     g = plausibility.scan(s, version)["grid"]
     return [_j({"path": png, "tile_um": g["tile_um"], "rows": f"{g['rows'][0]}-{g['rows'][-1]}", "columns": f"1-{g['nx']}"}),
             Image(path=png)]
 
 
+def _name_list(x):
+    """A list of names given as a list, one name, or a JSON list in a string (as agents sometimes pass it)."""
+    if x is None or isinstance(x, list):
+        return x
+    t = str(x).strip()
+    if t.startswith("["):
+        try:
+            v = json.loads(t)
+            if isinstance(v, list):
+                return [str(n) for n in v]
+        except ValueError:
+            pass
+    return [t] if t else None
+
+
 @mcp.tool()
-def show_area(area: str, highlight: Optional[list[str]] = None, version: Optional[int] = None) -> list:
-    """Zoom on an area: a candidate id ("A3") or tiles ("F3:H6", "F3, G4:G6"). H&E (left) and cells colored by
-    lineage on a faded H&E (right; a candidate's own lineage is highlighted); out-of-place cells ringed."""
+def show_area(area: str, highlight: Optional[Union[list[str], str]] = None, version: Optional[int] = None) -> list:
+    """Zoom on an area: a candidate id ("A3") or tiles ("F3:H6" or "F3-H6" a block, "F-H 3-6" rows and columns,
+    "F3, G4:G6" several). H&E (left) and cells colored by lineage on a faded H&E (right; a candidate's own lineage is
+    highlighted); out-of-place cells ringed."""
     from . import plausibility
-    png, a = plausibility.fig_area(_s(), area, version, highlight)
+    png, a = plausibility.fig_area(_s(), area, version, _name_list(highlight))
     return [_j({k: a[k] for k in plausibility.AREA_KEYS if k in a} | {"path": png}), Image(path=png)]
 
 
@@ -2305,12 +2338,16 @@ def type_confusion(top: int = 15) -> str:
 
 
 @mcp.tool()
-def type_structure(cell_type: str, resolution: float = 0.5) -> str:
-    """Sub-clusters of one cell type with the genes that set each apart, their distance to the epithelium, regions
-    and spatial clustering: shows a type that should be split (distinct subtypes, or another type mislabelled, e.g.
-    PDGFRA+ C7+ fibroblasts inside 'smooth muscle')."""
+def type_structure(cell_type: Optional[str] = None, resolution: float = 0.5) -> str:
+    """Sub-clusters of one cell type (or a group of the marker list: all its types' cells) with the genes that set
+    each apart, their distance to the epithelium, regions and spatial clustering: shows a type that should be split
+    (distinct subtypes, or another type mislabelled, e.g. PDGFRA+ C7+ fibroblasts inside 'smooth muscle')."""
     from . import insights
-    return _j(insights.type_structure(_s(), cell_type, resolution))
+    s = _s()
+    if not cell_type:
+        raise ValueError("give cell_type: one of " + ", ".join(map(str, list(s.types)[:60])) +
+                         (f" (or a group: {', '.join(list(s.type_groups)[:20])})" if s.type_groups else ""))
+    return _j(insights.type_structure(s, cell_type, resolution))
 
 
 @mcp.tool()

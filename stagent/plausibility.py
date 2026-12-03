@@ -17,7 +17,7 @@ On three SCP2927 sections (dataset lineage split as truth, never shown to the ap
 with confidence < 0.6 and 19-45% of confident ones were in another lineage, against 1.6-6.5% of all cells of the
 checked types; the suggested lineage was right for 70-78% of the wrong ones.
 """
-import json, math, string, time
+import json, math, re, string, time
 import numpy as np, pandas as pd
 from scipy import ndimage
 from . import markers, render
@@ -115,7 +115,8 @@ def tile_name(g, i, j):
 
 
 def parse_tiles(g, spec):
-    """'C3', 'C3:E6' (a block), or several separated by commas -> set of (row, col)."""
+    """'C3', 'C3:E6' or 'C3-E6' (a block), 'C-E 3-6' (rows C to E, columns 3 to 6), or several separated by commas
+    -> set of (row, col)."""
     def one(t):
         t = t.strip().upper()
         k = len(t) - len(t.lstrip(string.ascii_uppercase))
@@ -126,6 +127,13 @@ def parse_tiles(g, spec):
     for part in str(spec).replace(";", ",").split(","):
         if not part.strip():
             continue
+        rc = re.fullmatch(r"\s*([A-Za-z]+)\s*-\s*([A-Za-z]+)\s+(\d+)\s*-\s*(\d+)\s*", part)
+        if rc:  # rows and columns given apart ("F-K 12-16")
+            (a, b), (c, d) = one(f"{rc[1]}{rc[3]}"), one(f"{rc[2]}{rc[4]}")
+            out |= {(i, j) for i in range(min(a, c), max(a, c) + 1) for j in range(min(b, d), max(b, d) + 1)}
+            continue
+        if ":" not in part and re.fullmatch(r"\s*[A-Za-z]+\d+\s*-\s*[A-Za-z]+\d+\s*", part):
+            part = part.replace("-", ":")  # ("H12-J16": a block, as "H12:J16")
         if ":" in part:
             (a, b), (c, d) = (one(x) for x in part.split(":", 1))
             out |= {(i, j) for i in range(min(a, c), max(a, c) + 1) for j in range(min(b, d), max(b, d) + 1)}

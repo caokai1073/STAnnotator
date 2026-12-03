@@ -145,7 +145,9 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
     """Sub-clusters of one type: size, genes that set each apart, and where it lies (distance to the epithelium,
     regions, how strongly its cells neighbor each other)."""
     r, types, lin = _lineage(s, version)
-    rows = np.where(types == cell_type)[0]
+    members = list((s.type_groups or {}).get(cell_type) or [cell_type])  # (a group of the list: all its types' cells)
+    mask = np.isin(types, members)
+    rows = np.where(mask)[0]
     if len(rows) < 100:
         raise ValueError(f"{cell_type}: {len(rows)} cells, too few to sub-cluster")
     if len(rows) > max_cells:
@@ -154,7 +156,7 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
     g, nbr = markers._graph(Xn)
     sub = markers._leiden(g, nbr, resolution, 0)
     if len(np.unique(sub)) < 2:  # (one sub-cluster: no rest to set it against)
-        return {"cell_type": cell_type, "n_cells": int((types == cell_type).sum()), "subclusters": [],
+        return {"cell_type": cell_type, "n_cells": int(mask.sum()), "subclusters": [],
                 "note": f"one sub-cluster at resolution {resolution}: the type looks uniform here; a higher "
                         "resolution may still split it"}
     det = (s.counts[rows] > 0).astype(np.float32).tocsr()
@@ -178,7 +180,7 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
                     "depth_um_median": None if np.isnan(depth[m]).all() else round(float(np.nanmedian(depth[m])), 1),
                     "regions": pd.Series(reg[m]).value_counts(normalize=True).head(3).round(2).to_dict(),
                     "spatial_clustering": round(coherence, 2)})
-    return {"cell_type": cell_type, "n_cells": int((types == cell_type).sum()), "subclusters": out,
+    return {"cell_type": cell_type, "n_cells": int(mask.sum()), "subclusters": out,
             "note": "spatial_clustering = how much more often a sub-cluster's cells neighbor each other (among this "
                     "type's cells) than chance (1 = mixed, >1.5 = sits apart: a candidate subtype)"}
 

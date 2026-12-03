@@ -130,8 +130,14 @@ class Api:
             self._conn.stop()
         self._conn = c
         remote.save_settings(mode="remote", last={k: conn.get(k, "") for k in ("host", "command", "home")})
-        self._window.load_url(c.url)
+        self._load_soon(c.url)
         return {"ok": True, **c.info}
+
+    def _load_soon(self, url):
+        """Switch the window to url just after this call has answered the page: switched at once, the answer reached
+        a page no longer there (pywebview logged an error for every connection)."""
+        import threading
+        threading.Timer(0.3, self._window.load_url, args=(url,)).start()
 
     def use_local(self):
         from . import remote
@@ -139,7 +145,7 @@ class Api:
             self._conn.stop()
             self._conn = None
         remote.save_settings(mode="local")
-        self._window.load_url(self._local_url)
+        self._load_soon(self._local_url)
         return {"ok": True}
 
     def claude_status(self):
