@@ -36,6 +36,22 @@ try:
     except ValueError:
         pass
     print("switch: Claude Code <-> Codex; Codex takes no Claude model")
+    # Codex carried by the OpenAI extension of VS Code / Cursor (not on PATH): found, the newest extension's
+    fake = os.path.join(home, "fakehome")
+    for ed, ver in ((".vscode", "26.1123.9"), (".cursor", "26.1201.3"), (".vscode", "25.900.1")):
+        d = os.path.join(fake, ed, "extensions", f"openai.chatgpt-{ver}-x", "bin", "plat")
+        os.makedirs(d)
+        exe = os.path.join(d, "codex.exe" if os.name == "nt" else "codex")
+        open(exe, "w").write("")
+        os.chmod(exe, 0o755)
+    old_home = os.environ.get("HOME")
+    os.environ["HOME"] = fake
+    try:
+        got = claudelink._codex_of_extension()
+    finally:
+        os.environ["HOME"] = old_home
+    assert got and "26.1201.3" in got, got
+    print("Codex of an editor's OpenAI extension: found (the newest)")
 
     # 2. the workspace and Codex's command line
     cmd, ws = claudelink.claude_code_command("I am looking at sample s1. Call use_viewer_session to load it.")

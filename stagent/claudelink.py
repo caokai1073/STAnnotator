@@ -53,17 +53,35 @@ def claude_code_path():
 
 
 def codex_path(shell=True):
-    """Codex's executable (codex: npm's @openai/codex, Homebrew's codex, or the standalone install), or None. shell:
-    also ask the login shell on macOS (up to seconds the first time)."""
-    return _find("codex", (("LOCALAPPDATA", "Programs\\codex"), ("USERPROFILE", ".codex\\bin")), shell)
+    """Codex's executable (codex: npm's @openai/codex, Homebrew's codex, or the standalone install), else the one the
+    OpenAI extension of VS Code or Cursor carries (the same command-line Codex, not on PATH), or None. shell: also ask
+    the login shell on macOS (up to seconds the first time)."""
+    hit = _find("codex", (("LOCALAPPDATA", "Programs\\codex"), ("USERPROFILE", ".codex\\bin")), shell)
+    return hit or _codex_of_extension()
+
+
+def _codex_of_extension():
+    """The codex of the newest OpenAI extension (openai.chatgpt-<version>-<platform>) of VS Code, Cursor or Windsurf."""
+    found = []
+    for editor in (".vscode", ".vscode-insiders", ".cursor", ".windsurf", ".vscode-server"):
+        for d in glob.glob(str(Path.home() / editor / "extensions" / "openai.chatgpt-*")):
+            for exe in glob.glob(os.path.join(d, "bin", "*", "codex.exe" if osutil.WINDOWS else "codex")):
+                if os.access(exe, os.X_OK):
+                    found.append(exe)
+    def version(p):  # (by the extension's version, e.g. openai.chatgpt-26.1123.92249-...)
+        m = re.search(r"openai\.chatgpt-([0-9.]+)", p)
+        return tuple(int(x) for x in m.group(1).split(".") if x.isdigit()) if m else ()
+    return max(found, key=version) if found else None
 
 
 # ---------------- which agent: Claude Code or Codex ----------------
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 INSTALL = {"claude": "Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a "
                      "terminal",
-           "codex": "Install it (developers.openai.com/codex → CLI: npm install -g @openai/codex, or brew install codex), "
-                    "log in once in a terminal (codex login, with your ChatGPT account)"}
+           "codex": ("Install Node.js (nodejs.org, the LTS version), then in a new PowerShell window: npm install -g "
+                     "@openai/codex; log in once (codex login, with your ChatGPT account)" if osutil.WINDOWS else
+                     "Install it in Terminal (brew install --cask codex, or npm install -g @openai/codex with Node.js), "
+                     "log in once (codex login, with your ChatGPT account)")}
 
 
 def agent():
