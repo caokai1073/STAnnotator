@@ -359,11 +359,14 @@ def current(s):
     return st, st["rounds"][-1]
 
 
-def mark_asked(s):
+def mark_asked(s, agent=None):
     """The agent was asked to review the current round (Agent review, or a message of the user). A dismissed round is
-    open again (the user asks for a new proposal); an accepted or stopped one stays decided."""
+    open again (the user asks for a new proposal); an accepted or stopped one stays decided. agent: which one was asked
+    (claude / codex: Cancel ends that one only)."""
     st, rd = current(s)
     rd["asked"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    if agent:
+        rd["asked_agent"] = agent
     rd["asked_t"] = time.time()
     rd.setdefault("first_asked_t", rd["asked_t"])  # (the agent looks at the image once a round, not at every reply)
     if rd.get("decision") == "dismissed":

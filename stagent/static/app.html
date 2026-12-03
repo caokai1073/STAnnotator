@@ -4934,7 +4934,7 @@ $("busyStop").onclick = async () => {
   busyHide();
   try {
     const r = await post(`/api/s/${sid}/refine/cancel`, {});
-    if (r && r.agent_here === false && native() && native().close_claude) { try { await native().close_claude(); } catch (e) { /* (closed already) */ } }
+    if (r && r.agent_here === false && native() && native().close_claude) await closeLocalAgent();
     toast("Cancelled: the agent was stopped. Agent review asks it again.", 6000);
   } catch (e) { toast(`Could not cancel: ${e.message}`, 6000); }
   rfPoll();
@@ -5167,11 +5167,15 @@ $("rfPrior").onclick = async () => {  // the Prior window, on the organ chosen h
   try { await prLoad(rfOrgan()); } catch (e) { $("rfErr").textContent = e.message; return; }
   $("prDlg").showModal(); prShow(PR.view);
 };
+async function closeLocalAgent() {  // working on a server: the app on this computer ends the agent the review was asked of
+  try { await native().close_claude(RF.askedAgent || st.agent); }
+  catch (e) { try { await native().close_claude(); } catch (e2) { /* (closed already) */ } }  // (an app here from before: both)
+}
 function rfHanded(r, token) {  // the request went to the agent: Claude Code (desktop) or the server viewer's chat
   if (token && RF.cancelled === token) {  // Cancel was clicked while the request was on its way: it stays cancelled
     // (it reached the server after the Cancel; working on a server, the app here may have opened the agent already)
     post(`/api/s/${RF.sid}/refine/cancel`, {}).then((c) => {
-      if (c && c.agent_here === false && native() && native().close_claude) native().close_claude().catch(() => {});
+      if (c && c.agent_here === false && native() && native().close_claude) closeLocalAgent();
     }).catch(() => {});
     return;
   }
@@ -5184,7 +5188,7 @@ function rfHanded(r, token) {  // the request went to the agent: Claude Code (de
 $("rfAsk").onclick = async () => {
   $("rfErr").textContent = "";
   busyAgent();  // (at once: nothing else meanwhile)
-  const token = RF.asking = (RF.asking || 0) + 1;
+  const token = RF.asking = (RF.asking || 0) + 1; RF.askedAgent = st.agent;  // (Cancel ends this one only)
   try { const r = await post(`/api/s/${RF.sid}/refine/ask`, { organ: rfOrgan(), message: $("rfText").value.trim() }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };
@@ -5194,7 +5198,7 @@ $("rfSend").onclick = async () => {
   if (!rd || (!rd.proposal && !rd.messages.length)) { $("rfAsk").click(); return; }  // the first request of the round
   $("rfErr").textContent = "";
   busyAgent();
-  const token = RF.asking = (RF.asking || 0) + 1;
+  const token = RF.asking = (RF.asking || 0) + 1; RF.askedAgent = st.agent;  // (Cancel ends this one only)
   try { const r = await post(`/api/s/${RF.sid}/refine/message`, { text }); $("rfText").value = ""; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };

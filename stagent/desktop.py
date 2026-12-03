@@ -165,10 +165,11 @@ class Api:
             return {"model": claudelink.model(), "agent": claudelink.agent()}
         return claudelink.set_model(m or "", agent)
 
-    def close_claude(self):
-        """End the Claude Code the app opened on this computer and close its window (Remove all on a server)."""
+    def close_claude(self, agent=None):
+        """End the agent(s) the app opened on this computer and close their windows: agent (claude / codex) only that
+        one (Cancel of a review), else both (Remove all on a server)."""
         from . import claudelink
-        return claudelink.close_claude_code()
+        return claudelink.close_claude_code(agents=[agent] if agent else None)
 
     def download(self, path, dest):
         """Save an export of the server's viewer (a URL path) to a file on this computer."""

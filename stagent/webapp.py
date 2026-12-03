@@ -1180,7 +1180,7 @@ async def api_refine_ask(req: Request):
     except ValueError as e:
         return _json({"error": str(e)}, 400)
     user = f"I wrote: \"{msg}\" (this comes first). " if msg else ""
-    iterate.mark_asked(s)
+    iterate.mark_asked(s, claudelink.agent())
     return _json({"round": rd} | _ask_claude(s, REFINE_REQUEST.format(
         sid=s.id, n=rd["n"], user=user, organ=_refine_organ_line(iterate.load(s), rd["report"]["organ"]),
         image=_refine_image_line(s))))
@@ -1217,7 +1217,7 @@ async def api_refine_start(req: Request):
             except claudelink.Offline as e:  # (the round is made; the agent is asked later)
                 return _json(out | {"offline": str(e)})
             user = (f"I wrote: \"{b['message'].strip()}\" (this comes first). " if (b.get("message") or "").strip() else "")
-            iterate.mark_asked(s)
+            iterate.mark_asked(s, claudelink.agent())
             out |= _ask_claude(s, REFINE_REQUEST.format(sid=s.id, n=rd["n"], user=user,
                                                         organ=_refine_organ_line(iterate.load(s), rd["report"]["organ"]),
                                                         image=_refine_image_line(s)))
@@ -1243,7 +1243,7 @@ async def api_refine_message(req: Request):
         rd = iterate.add_message(s, "user", text)
     except ValueError as e:
         return _json({"error": str(e)}, 400)
-    iterate.mark_asked(s)
+    iterate.mark_asked(s, claudelink.agent())
     return _json({"round": rd} | _ask_claude(s, REFINE_REPLY.format(sid=s.id, n=rd["n"], text=text.replace('"', "'"))))
 
 
@@ -1277,10 +1277,11 @@ async def api_refine_cancel(req: Request):
     except ValueError as e:
         return _json({"error": str(e)}, 400)
     here = os.environ.get("STAGENT_REMOTE") != "1"
+    asked = rd.get("asked_agent") or claudelink.agent()  # (the agent this round was asked of: only that one ends)
     ended = []
     if desktop_mode() and here:
         try:
-            ended = await asyncio.to_thread(claudelink.close_claude_code)  # (seconds on macOS: not on the event loop)
+            ended = await asyncio.to_thread(claudelink.close_claude_code, 3.0, [asked])  # (seconds on macOS: off the loop)
         except Exception as e:  # (the round is cancelled all the same: a late proposal is refused)
             print(f"could not end the agent: {e}", flush=True)
     for p in list(_AGENT_PROCS.get(s.id, ())):  # the chat box's run (server viewer)
@@ -1289,7 +1290,7 @@ async def api_refine_cancel(req: Request):
             ended.append(p.pid)
         except ProcessLookupError:
             pass
-    return _json({"cancelled": True, "round": rd["n"], "agent_here": here, "ended": len(ended)})
+    return _json({"cancelled": True, "round": rd["n"], "agent_here": here, "agent": asked, "ended": len(ended)})
 
 
 async def api_refine_finding(req: Request):

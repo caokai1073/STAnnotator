@@ -50,6 +50,21 @@ try:
     iterate.propose(s2, "now", [])
     assert not iterate.awaiting(s2) and iterate.current(s2)[1]["proposal"]["summary"] == "now"
     print("asked again: its proposal is taken")
+    # Cancel ends only the agent the round was asked of (Claude Code here), even after the box chose Codex since
+    from stagent import claudelink
+    iterate.mark_asked(s2, "claude")
+    claudelink.set_agent("codex")
+    closed = []
+    real = claudelink.close_claude_code
+    claudelink.close_claude_code = lambda wait=3.0, agents=None: closed.append(agents) or []
+    os.environ["STAGENT_DESKTOP"] = "1"
+    try:
+        r = c.post(f"/api/s/{s.id}/refine/cancel").json()
+    finally:
+        claudelink.close_claude_code = real
+        os.environ.pop("STAGENT_DESKTOP", None)
+    assert r["agent"] == "claude" and closed == [["claude"]], (r, closed)
+    print("Cancel ends only the agent asked (Claude Code), not the other one (Codex)")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

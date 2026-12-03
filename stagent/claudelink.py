@@ -496,15 +496,15 @@ end run
 """
 
 
-def close_claude_code(wait=3.0):
+def close_claude_code(wait=3.0, agents=None):
     """When the app quits: end the agents (Claude Code, Codex) it opened in Terminal (each workspace records its tabs'
     ttys) and close their windows. Only processes named claude / node / codex on that tty are ended, so a tab reused
-    for something else stays."""
+    for something else stays. agents: only these ("claude", "codex"; Cancel ends the agent a review was asked of), default
+    both (the app quits)."""
     import signal
     if osutil.WINDOWS:  # the console windows the app opened (their whole process tree: cmd, claude, node)
         done = []
-        for rec in sorted([*config.HOME.glob("claude_workspace*/claude_console.txt"),
-                           *config.HOME.glob("claude_workspace*/codex_console.txt")]):
+        for rec in sorted(r for a in (agents or AGENTS) for r in config.HOME.glob(f"claude_workspace*/{a}_console.txt")):
             pid = rec.read_text(encoding="utf-8").strip()
             rec.unlink(missing_ok=True)
             if pid.isdigit() and osutil.pid_alive(int(pid)):
@@ -514,7 +514,7 @@ def close_claude_code(wait=3.0):
     if platform.system() != "Darwin":
         return []
     done = []
-    for tab in sorted([*config.HOME.glob("claude_workspace*/claude_tab.txt"), *config.HOME.glob("claude_workspace*/codex_tab.txt")]):
+    for tab in sorted(t for a in (agents or AGENTS) for t in config.HOME.glob(f"claude_workspace*/{a}_tab.txt")):
         tty = tab.read_text(encoding="utf-8").strip()
         tab.unlink(missing_ok=True)
         if not tty.startswith("/dev/tty"):
