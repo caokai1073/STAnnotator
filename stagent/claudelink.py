@@ -78,8 +78,9 @@ def _codex_of_extension():
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 INSTALL = {"claude": "Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a "
                      "terminal",
-           "codex": ("Install Node.js (nodejs.org, the LTS version), then in a new PowerShell window: npm install -g "
-                     "@openai/codex; log in once (codex login, with your ChatGPT account)" if osutil.WINDOWS else
+           "codex": ("In PowerShell install Node.js: winget install OpenJS.NodeJS.LTS (or the Windows installer of the "
+                     "LTS version from nodejs.org); then in a new PowerShell window: npm install -g @openai/codex, and "
+                     "log in once: codex login (with your ChatGPT account)" if osutil.WINDOWS else
                      "Install it in Terminal (brew install --cask codex, or npm install -g @openai/codex with Node.js), "
                      "log in once (codex login, with your ChatGPT account)")}
 
