@@ -7199,9 +7199,9 @@ async function syncModel() {  // the agent and its model, kept where the agent r
     // working on a server the agent runs on this computer: an app here from before Codex (it does not say its agent)
     // cannot open Codex until it is updated
     const codexOK = !(st.remote && r.agent === undefined), opt = sel.querySelector('option[value="codex"]');
-    opt.disabled = !codexOK;
-    opt.textContent = codexOK ? "Codex" : "Codex (update the app on this computer first)";
-    opt.title = codexOK ? "" : "Working on a server, the agent runs on this computer: the STAnnotator here is older than Codex support (0.2.66). Update it (About → Update), then choose Codex.";
+    opt.disabled = !codexOK;  // (its name only: the box is as wide as its longest choice; why, in the box's hover text)
+    sel.title = sel.dataset.title = sel.dataset.title || sel.title;
+    if (!codexOK) sel.title += " — Codex is greyed out: working on a server, the agent runs on this computer, and the STAnnotator here is older than Codex support (0.2.66). Update it, then choose Codex.";
     if (!sel.hidden) sel.value = st.agent === "codex" ? "codex" : (r.model || "");
   } catch (e) { /* (older server) */ }
 }
