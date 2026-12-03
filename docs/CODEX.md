@@ -107,6 +107,7 @@ greyed out otherwise).
 | Clicking **Agent** opens nothing (Mac) | Allow STAnnotator to control Terminal: **System Settings → Privacy & Security → Automation**. |
 | "Reconnecting... waiting for network" in the Codex window | Check the model in `~/.codex/config.toml` (step 3), and that you are logged in (`codex login`). |
 | A usage limit message in the Codex window | Wait until it resets, or use an account with more usage. Nothing is lost: click **Agent review** again afterwards. |
+| "Running without the shared background server: command-line configuration overrides (-c ...) requires embedded mode" | Nothing to do: the app gives Codex its connection on the command line, so this window runs on its own instead of through Codex's shared background server. Everything works the same. |
 | **Refine cell types** waits long | Look at the Codex window: it shows the error there or is still working. **Cancel** stops the agent. |
 
 ## What OpenAI sees
