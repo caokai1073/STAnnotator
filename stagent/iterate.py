@@ -531,7 +531,7 @@ def propose(s, summary, edits, organ=None, questions=None, findings=None, looked
                          "no proposal is taken until they click Agent review again")
     rd["decision"], rd["accepted"] = None, []  # (a dismissed round gets a new proposal)
     clean = []
-    edits = [({"kind": e["op"], **{k: v for k, v in e.items() if k != "op"}} if isinstance(e, dict) and not e.get("kind")
+    edits = [({**{k: v for k, v in e.items() if k != "op"}, "kind": e["op"]} if isinstance(e, dict) and not e.get("kind")
               and e.get("op") else e) for e in (edits or [])]  # ("op" for "kind", as agents sometimes write it)
     questions = [(q.get("question") or q.get("text") or json.dumps(q)) if isinstance(q, dict) else q for q in (questions or [])]
     for i, e in enumerate(edits):

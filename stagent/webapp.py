@@ -1280,7 +1280,7 @@ async def api_refine_cancel(req: Request):
     ended = []
     if desktop_mode() and here:
         try:
-            ended = claudelink.close_claude_code()
+            ended = await asyncio.to_thread(claudelink.close_claude_code)  # (seconds on macOS: not on the event loop)
         except Exception as e:  # (the round is cancelled all the same: a late proposal is refused)
             print(f"could not end the agent: {e}", flush=True)
     for p in list(_AGENT_PROCS.get(s.id, ())):  # the chat box's run (server viewer)
@@ -3295,7 +3295,7 @@ def _about(sizes=True):
                   "data_folder_source": config.HOME_SOURCE, "data_folder_next": config.read_settings().get("data_folder"),
                   "n_samples": n_samples, "n_annotations": n_sessions,
                   "data_size_mb": round(size / 2 ** 20) if sizes else None,  # None: not counted (a bug report)
-                  "agent": claudelink.agent(), "codex": claudelink.codex_path(),
+                  "agent": claudelink.agent(), "codex": claudelink.codex_path(shell=claudelink.agent() == "codex"),
                   "claude_code": claudelink.claude_code_path(), "claude_workspace": str(claudelink.workspace()),
                   "claude_connection": claudelink.mcp_seen(),
                   "libraries": {k: ver(k) for k in ("numpy", "scipy", "scikit-learn", "igraph", "pywebview", "mcp")}}
@@ -5141,8 +5141,8 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
         if blocked:
             args += ["-c", f"mcp_servers.stagent.disabled_tools={tv(list(blocked))}"]
         return args + (["resume", resume] if resume else []) + [prompt]
-    args = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--tools", "",
-            "--mcp-config", str(CHAT_MCP), "--strict-mcp-config",
+    args = [claudelink.claude_code_path() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+            "--tools", "", "--mcp-config", str(CHAT_MCP), "--strict-mcp-config",
             "--allowedTools", " ".join(f"mcp__stagent__{t}" for t in allowed) if allowed else "mcp__stagent"]
     if blocked:
         args += ["--disallowedTools", " ".join(f"mcp__stagent__{t}" for t in blocked)]
@@ -5172,6 +5172,11 @@ async def _agent_events(args, key=None):
     finally:
         if key:
             _AGENT_PROCS.get(key, set()).discard(proc)
+        if proc.returncode is None:  # (the page went away mid-answer: the run ends with it, as Cancel would end it)
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                pass
 
 
 async def _agent_lines(proc):

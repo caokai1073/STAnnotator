@@ -64,6 +64,8 @@ try:
                           questions=[{"question": "Is this tissue healthy?"}],
                           findings=[{"title": f"{t} in the wrong place", "rule": "R1", "evidence": "e"}])
     assert rec["edits"][0]["kind"] == "add_marker" and rec["questions"] == ["Is this tissue healthy?"]
+    rec2 = iterate.propose(s, "y", [{"op": "add_marker", "kind": None, "type": t, "marker": f"{s.panel[0]}+"}])
+    assert rec2["edits"][0]["kind"] == "add_marker", rec2["edits"]  # ("op" with an empty "kind")
     assert rec["findings"][0]["cells"] == f"{t} in the wrong place", rec["findings"]
     print("propose_refinement: 'op' for 'kind', questions as objects, findings without 'cells'")
     # an argument a tool does not have: told with the tool's own (FastMCP dropped it silently: the default ran)

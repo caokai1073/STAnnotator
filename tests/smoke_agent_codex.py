@@ -62,6 +62,16 @@ try:
     assert t["command"] == win and t["env"]["STAGENT_HOME"] == r"D:\data\it's here", t
     assert tomllib.loads(f"projects.{claudelink.toml_key(r'C:\Users\a b\ws')}.trust_level = 'trusted'")["projects"][r"C:\Users\a b\ws"]
     assert claudelink._win_arg("a=b 100%") == '"a=b 100%%"'
+    for path in (r"C:\Users\O'Brien\stagent", "/Users/a b/data 😀", "/x/end'"):  # (as a Windows command line passes it)
+        arg = claudelink._win_arg("x=" + claudelink.toml_value({"STAGENT_HOME": path}))[1:-1].replace("%%", "%")
+        assert tomllib.loads(arg)["x"]["STAGENT_HOME"] == path, (path, arg)
+    # on a server: the variable goes in the server's command (a local one does not cross ssh)
+    rws = claudelink.workspace({"host": "user@server.lab.edu", "home": "~/stagent", "command": "~/STAnnotator/.venv/bin/stagent"})
+    ra = claudelink.codex_args(rws)
+    rsrv = {}
+    for x in [ra[i + 1] for i in range(0, len(ra), 2)]:
+        rsrv.update(toml_of(x).get("mcp_servers", {}).get("stagent", {}))
+    assert rsrv["args"][-1].startswith("env STAGENT_VIA=Codex ") and rsrv["args"][-1].endswith(" mcp"), rsrv["args"]
     print("Codex's command line: every -c value valid TOML (Windows paths too); MCP server approved, long calls, workspace trusted")
 
     # 3. the chat box's command line and events
@@ -82,7 +92,7 @@ try:
                for x in [d[i + 1] for i, y in enumerate(d) if y == "-c"]) and "resume" not in d
     claudelink.set_agent("claude")
     c = webapp._agent_args("hello", "SYSTEM", blocked=["list_samples"], new_id="U1")
-    assert c[:3] == ["claude", "-p", "hello"] and c[c.index("--allowedTools") + 1] == "mcp__stagent" and \
+    assert os.path.basename(c[0]) in ("claude", "claude.exe", "claude.cmd") and c[1:3] == ["-p", "hello"] and c[c.index("--allowedTools") + 1] == "mcp__stagent" and \
         c[c.index("--disallowedTools") + 1] == "mcp__stagent__list_samples" and c[-2:] == ["--session-id", "U1"], c
     c2 = webapp._agent_args("hello", "SYSTEM", resume="U1")
     assert c2[-2:] == ["--resume", "U1"] and "--disallowedTools" not in c2
@@ -108,6 +118,16 @@ try:
     kinds = [(e["kind"], e.get("name") or e.get("text")) for e in ev if e["kind"] != "end"]
     assert kinds == [("tool", "list_clusters"), ("text", "Done."), ("error", "limit")], kinds
     assert ev[-1]["kind"] == "end" and ev[-1]["returncode"] == 0
+    # the page goes away mid-answer: the agent's run ends too (Cancel could no longer reach it)
+    async def drop():
+        gen = webapp._agent_events([sys.executable, "-c", "import time; print('{}', flush=True); time.sleep(60)"], key="K1")
+        await gen.__anext__()
+        p = next(iter(webapp._AGENT_PROCS["K1"]))
+        await gen.aclose()
+        await asyncio.wait_for(p.wait(), 10)
+        return p.returncode, webapp._AGENT_PROCS["K1"]
+    rc, left = asyncio.run(drop())
+    assert rc is not None and not left, (rc, left)
     print("chat box: Codex's exec (resume, enabled / disabled tools, instructions) and Claude Code's print mode; both JSON streams read")
 
     # 4. Codex's conversations in a bug report: the workspace's and the chat box's own, account ids and images left out

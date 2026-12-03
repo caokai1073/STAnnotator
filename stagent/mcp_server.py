@@ -1525,6 +1525,9 @@ def propose_refinement(summary: str, edits: list[dict], questions: Optional[list
             f"propose with session_id='{nxt}'" if nxt else
             "the app is annotating again with the chosen edits and the next round's annotation is not made yet. Wait "
             "for the request of the next round (it names its annotation); do not guess one"))
+    if iterate._cancelled(rd):  # (before anything else: a cancelled agent is not sent to look at images first)
+        raise ValueError(f"the user cancelled your review of round {rd['n']} (Cancel in the app): stop working on it; "
+                         "no proposal is taken until they click Agent review again")
     looked = _looked_this_round(s, rd)
     if looked is False and (s.id, rd["n"]) not in _image_nudged:  # once a round: look first
         _image_nudged.add((s.id, rd["n"]))
@@ -1553,6 +1556,14 @@ def propose_marker_list(text: str, summary: str = "") -> str:
                 s = _active["session"] = Session(vs)
         except (ValueError, FileNotFoundError):
             pass
+    try:  # a Refine review the user cancelled: its late list is not offered either (not in the Review panel)
+        rd0 = iterate.current(s)[1]
+        if iterate._cancelled(rd0) and not rd0.get("decision"):
+            raise ValueError(f"the user cancelled your review of round {rd0['n']} (Cancel in the app): stop working on "
+                             "it; no list is taken until they click Agent review again")
+    except ValueError as e:
+        if "cancelled" in str(e):
+            raise
     if iterate.awaiting(s):  # the Refine window asked: the list becomes the round's edits, type by type
         st, rd = iterate.current(s)
         edits = iterate.edits_from_text(rd["marker_text"] or "", text)

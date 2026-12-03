@@ -37,7 +37,14 @@ try:
         raise AssertionError("a proposal after Cancel was taken")
     except ValueError as e:
         assert "cancelled" in str(e), e
-    print("a proposal the agent still sends: refused")
+    from stagent import mcp_server
+    mcp_server._active["session"] = s2
+    try:
+        mcp_server.propose_marker_list(s2.scheme["text"], "late")
+        raise AssertionError("a late marker list after Cancel was taken")
+    except ValueError as e:
+        assert "cancelled" in str(e), e
+    print("a proposal the agent still sends (edits or a marker list): refused")
     iterate.mark_asked(s2)  # Agent review again
     assert iterate.awaiting(s2)
     iterate.propose(s2, "now", [])

@@ -23,7 +23,7 @@ def server_entry():
 _shell_found = {}  # executable name -> its path found by the login shell ("" none)
 
 
-def _find(name, windows_dirs=()):
+def _find(name, windows_dirs=(), shell=True):
     """An agent's executable: the app's PATH, the usual install folders (nvm included; Windows: the native installer's
     %USERPROFILE%\\.local\\bin and npm's %APPDATA%\\npm), and on macOS the user's interactive login shell, where nvm,
     conda or Homebrew set PATH up (~/.zshrc)."""
@@ -33,7 +33,7 @@ def _find(name, windows_dirs=()):
                   if os.environ.get(v)]
     extra += sorted(glob.glob(str(Path.home() / ".nvm" / "versions" / "node" / "*" / "bin")), reverse=True)
     hit = shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", "")] + extra))
-    if hit or platform.system() != "Darwin":
+    if hit or platform.system() != "Darwin" or (not shell and name not in _shell_found):
         return hit
     if name not in _shell_found:
         try:
@@ -52,9 +52,10 @@ def claude_code_path():
     return _find("claude", (("LOCALAPPDATA", "Programs\\claude"),))
 
 
-def codex_path():
-    """Codex's executable (codex: npm's @openai/codex, Homebrew's codex, or the standalone install), or None."""
-    return _find("codex", (("LOCALAPPDATA", "Programs\\codex"), ("USERPROFILE", ".codex\\bin")))
+def codex_path(shell=True):
+    """Codex's executable (codex: npm's @openai/codex, Homebrew's codex, or the standalone install), or None. shell:
+    also ask the login shell on macOS (up to seconds the first time)."""
+    return _find("codex", (("LOCALAPPDATA", "Programs\\codex"), ("USERPROFILE", ".codex\\bin")), shell)
 
 
 # ---------------- which agent: Claude Code or Codex ----------------
@@ -186,11 +187,15 @@ def toml_value(v):
     if isinstance(v, (list, tuple)):
         return "[" + ", ".join(toml_value(x) for x in v) + "]"
     v = str(v)
-    return f"'{v}'" if "'" not in v and "\n" not in v else json.dumps(v)
+    if "\n" not in v and "'" not in v:
+        return f"'{v}'"
+    if "\n" not in v and "\r" not in v and "\'\'\'" not in v:
+        return f"\'\'\'{v}\'\'\'"  # (a literal string that holds a ': no " to quote for a Windows command line)
+    return json.dumps(v, ensure_ascii=False)  # (a newline: a basic string; characters beyond the BMP as they are)
 
 
 def toml_key(k):
-    return f"'{k}'" if "'" not in k else json.dumps(k)
+    return f"'{k}'" if "'" not in k else json.dumps(k, ensure_ascii=False)
 
 
 def codex_args(ws):
@@ -198,15 +203,24 @@ def codex_args(ws):
     once, as Claude Code's workspace allows mcp__stagent; calls allowed to run for hours) and the workspace trusted
     (no question about the folder at the start). Given with -c: the user's own Codex settings stay as they are."""
     e = _entry(ws)
-    cfg = {"command": e["command"], "args": list(e.get("args") or []),
-           "env": {**(e.get("env") or {}), "STAGENT_VIA": "Codex"}}  # (the review window: "proposed ... in Codex")
+    args = list(e.get("args") or [])
+    env = {**(e.get("env") or {}), "STAGENT_VIA": "Codex"}  # (the review window: "proposed ... in Codex")
+    if Path(str(e["command"])).stem.lower() == "ssh" and args and str(args[-1]).startswith("env "):
+        # on a server (remote.mcp_entry: ssh host "env ... stagent mcp"): the variable goes in the server's command
+        # (a local one does not cross ssh), and ssh gets the ssh-agent's socket (Codex passes its MCP servers only a
+        # few variables of its own)
+        args[-1] = "env STAGENT_VIA=Codex " + str(args[-1])[len("env "):]
+        if os.environ.get("SSH_AUTH_SOCK"):
+            env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
+    cfg = {"command": e["command"], "args": args, "env": env}
     out = []
     for k, v in cfg.items():
         out += ["-c", f"mcp_servers.stagent.{k}={toml_value(v)}"]
     out += ["-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
             "-c", f"mcp_servers.stagent.tool_timeout_sec={CODEX_TOOL_TIMEOUT_S}",
-            "-c", "mcp_servers.stagent.startup_timeout_sec=120",
-            "-c", f"projects.{toml_key(str(ws))}.trust_level='trusted'"]
+            "-c", "mcp_servers.stagent.startup_timeout_sec=120"]
+    if "'" not in str(ws):  # (a folder with ' could not be given in a Windows command line: Codex may then ask once)
+        out += ["-c", f"projects.{toml_key(str(ws))}.trust_level='trusted'"]
     return out
 
 
