@@ -71,7 +71,9 @@ try:
     assert err and "has no argument 'color_by'" in err and "color, scope" in err, err
     out, err = call("show_area", {"tile": "B2"})
     assert err and "has no argument 'tile'" in err and "area" in err, err
-    print("an unknown argument (color_by, tile): refused with the tool's own arguments")
+    out, err = call("list_samples", {"session_id": "x"})  # (a tool without arguments: an added one changes nothing)
+    assert err is None, err
+    print("an unknown argument (color_by, tile): refused with the tool's own arguments; added to a tool without any: ignored")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

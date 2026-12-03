@@ -241,8 +241,8 @@ def _log_calls(manager):
         if tool is None or not isinstance(arguments, dict):
             return
         ps = inspect.signature(tool.fn).parameters
-        if any(p.kind == p.VAR_KEYWORD for p in ps.values()):
-            return
+        if not ps or any(p.kind == p.VAR_KEYWORD for p in ps.values()):
+            return  # (a tool without arguments: what an agent adds changes nothing, e.g. use_viewer_session(session_id))
         extra = [k for k in arguments if k not in ps]
         if extra:
             from mcp.server.fastmcp.exceptions import ToolError
