@@ -569,8 +569,8 @@ def gene_columns(tree, panel):
     return [i for i, g in enumerate(panel) if g.upper() in names]
 
 
-_RECENT = {}  # the last few PCA and neighbor results by the content of their input (_recall)
-_RECENT_LOCK = __import__("threading").Lock()
+_RECENT, _RECENT_LOCK = {}, __import__("threading").Lock()  # the last few PCA and neighbor results by the content of their input (_recall)
+__import__("stagent.jobs", fromlist=["cache"]).cache(_RECENT, _RECENT_LOCK)  # (what a stopped run added: dropped)
 RECENT_KEEP = 3  # of each kind
 
 
@@ -1195,6 +1195,16 @@ def leiden_workers(n_cells, n_edges, n_res, reserve_gb=None, avail=None):
     return k if k >= 2 else 0
 
 
+def _end_workers(ex):
+    """End a process pool's workers at once (a stopped run) and let the pool go without waiting for them."""
+    for p in list((getattr(ex, "_processes", None) or {}).values()):
+        try:
+            p.terminate()
+        except Exception:
+            pass
+    ex.shutdown(wait=False, cancel_futures=True)
+
+
 def _leiden_many(g, nbr, resolutions, seed, min_cluster=None, say=None):
     """_leiden at each resolution: the same clusters as one by one, at once in worker processes when it pays."""
     res = list(resolutions)
@@ -1207,14 +1217,30 @@ def _leiden_many(g, nbr, resolutions, seed, min_cluster=None, say=None):
             out.append(_leiden(g, nbr, r, seed, min_cluster))
         return out
     import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures import ProcessPoolExecutor, wait as futures_wait
     if say:
         say(res)
+    from . import jobs
     blocks, specs = _shared([*g["edges"], np.asarray(nbr)])
     try:
-        with ProcessPoolExecutor(max_workers=k, mp_context=multiprocessing.get_context("spawn")) as ex:
+        ex = ProcessPoolExecutor(max_workers=k, mp_context=multiprocessing.get_context("spawn"))
+        try:
             futs = [ex.submit(_leiden_worker, specs, g.vcount(), r, seed, min_cluster) for r in res]
-            return [f.result() for f in futs]
+            out = []
+            for f in futs:
+                while not f.done():  # (waking twice a second: a stop reaches this thread while the workers run)
+                    futures_wait([f], timeout=0.5)
+                    jobs.checkpoint()
+                out.append(f.result())
+        except jobs.Stopped:  # the user stopped the run: the workers end now, not after their resolution (seconds,
+            with jobs.critical():  # and gigabytes until then); a stop sent again meanwhile does not cut it short
+                _end_workers(ex)
+            raise
+        except BaseException:
+            ex.shutdown(wait=True, cancel_futures=True)
+            raise
+        ex.shutdown(wait=True)
+        return out
     except Exception as e:  # (a worker could not start or died, e.g. out of memory): one by one here
         print(f"Leiden in worker processes failed ({type(e).__name__}: {e}); running the resolutions one by one",
               flush=True)

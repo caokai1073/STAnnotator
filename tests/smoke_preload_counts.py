@@ -51,6 +51,26 @@ try:
     b = review_app._session(sb)
     assert b._counts is not None and a._counts is None, (b._counts is not None, a._counts is not None)
     print("another shown: its counts read, those of the one before let go")
+    # a new version of the annotation shown (a correction, a Refine round) reports the same annotation: nothing let go
+    a.counts  # (another annotation holding counts, e.g. the agent's)
+    c.post("/api/viewer/state", json={"sample": ids[1], "session": sb, "version": 2})
+    time.sleep(0.5)
+    while webapp._preload_lock.locked():
+        time.sleep(0.05)
+    assert a._counts is not None and b._counts is not None, "a new version of the same annotation let counts go"
+    print("a new version of the annotation shown: nothing let go, nothing read")
+    # a slice above GENE_TOPS_ONE_PASS: its scale tops not computed in the background (its whole counts not read)
+    (config.SAMPLES / ids[2] / "gene_tops.json").unlink()
+    old = webapp.GENE_TOPS_ONE_PASS
+    webapp.GENE_TOPS_ONE_PASS = 1000
+    try:
+        webapp._gene_tops.clear()
+        show(ids[0], sa)
+        assert not (config.SAMPLES / ids[2] / "gene_tops.json").exists(), "a large slice's tops computed in the background"
+    finally:
+        webapp.GENE_TOPS_ONE_PASS = old
+    show(ids[1], sb)
+    print("a large slice of the project: not read in the background")
     # coloring by a gene reads no counts file now
     reads = []
     orig = sess.sp.load_npz

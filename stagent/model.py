@@ -160,6 +160,15 @@ def _genes(X, keep=None):
     return np.array(sorted(set(np.argsort(-var)[:markers.N_HVG].tolist()) | set(keep or [])), np.int64)
 
 
+def _std_blocks(g):
+    """Column blocks of STD_COLUMNS for _fit's standard deviations, the last never a single column of several (numpy
+    sums one column (n x 1) pairwise, a column of a wider block row by row, as the whole matrix: not the same bits)."""
+    edges = list(range(0, g, STD_COLUMNS)) + [g]
+    if len(edges) > 2 and edges[-1] - edges[-2] == 1:
+        del edges[-2]
+    return list(zip(edges[:-1], edges[1:]))
+
+
 @_gated
 def _fit(X, y, T, pi_target, extra_X=None, extra_y=None, progress=None, seed=0, genes=None, selected=False):
     """Core trainer. X: log-normalized CSR, y: class indices; 10% of (X, y) is held out for temperature scaling.
@@ -191,9 +200,9 @@ def _fit(X, y, T, pi_target, extra_X=None, extra_y=None, progress=None, seed=0, 
     G = Xtr.toarray().astype(np.float32, copy=False)  # toarray() is float32 already: no second dense copy
     mu = G.mean(0)
     sd = np.empty(G.shape[1], np.float32)
-    for a in range(0, G.shape[1], STD_COLUMNS):  # (numpy's std makes a temporary the size of G: 2 GB at 100,000
-        sd[a:a + STD_COLUMNS] = G[:, a:a + STD_COLUMNS].std(0, ddof=1)  # cells x 5,000 genes; column by column the
-    sd += 1e-3                                                          # same numbers to the bit)
+    for a, b in _std_blocks(G.shape[1]):  # (numpy's std makes a temporary the size of G: 2 GB at 100,000 cells x
+        sd[a:b] = G[:, a:b].std(0, ddof=1)  # 5,000 genes; a block of columns at a time: the same numbers to the bit)
+    sd += 1e-3
     G -= mu
     G /= sd
     bound = 1 / np.sqrt(G.shape[1])

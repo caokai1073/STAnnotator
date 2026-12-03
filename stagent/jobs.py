@@ -130,6 +130,39 @@ def _settle(r):
             print(f"job {r.job}: could not {'take back' if stopped else 'clean up'}: {e}")
 
 
+CACHES = []  # module caches (dicts) a run may add to (markers._RECENT, trajectory._CACHE, communication._graphs):
+             # what a stopped run added is dropped (its PCA, neighbors and graphs belong to work the user gave up)
+
+
+def cache(d, lock=None):
+    """Register a module cache (a dict) and the lock its module changes it under (a new one when it has none: the
+    module takes it with cache_lock): entries a stopped run added to it are dropped when it ends. Returns d."""
+    CACHES.append((d, lock or threading.Lock()))
+    return d
+
+
+def cache_lock(d):
+    """The lock registered with cache d."""
+    return next(lk for x, lk in CACHES if x is d)
+
+
+def _snapshot():
+    out = []
+    for d, lock in CACHES:
+        with lock:
+            out.append(set(d))
+    return out
+
+
+def _drop_new(snap):
+    """After a stopped run: the cache entries added since snap (by it, or by a run alongside, which makes them again),
+    each cache under its lock."""
+    for (d, lock), keys in zip(CACHES, snap):
+        with lock:
+            for k in [k for k in d if k not in keys]:
+                d.pop(k, None)
+
+
 _idle = threading.Lock()
 IDLE_HOOKS = []  # called after the last run ends, before the memory is handed back (webapp: caches let go of the
                  # arrays only a run needs)
@@ -171,8 +204,10 @@ def spawn(job, work):
 
     def body():
         _local.run = r
+        snap = None
         try:
             try:
+                snap = _snapshot()
                 work()
             except Stopped:
                 pass
@@ -181,6 +216,11 @@ def spawn(job, work):
         finally:
             _settle(r)
             _local.run = None
+            if r.stop_asked and snap is not None:
+                try:
+                    _drop_new(snap)
+                except Exception as e:  # (never fails the end of the run)
+                    print(f"job {r.job}: caches of the stopped run: {e}")
             _release_if_idle(r)
     r.thread = threading.Thread(target=body, daemon=True)
     with _idle:

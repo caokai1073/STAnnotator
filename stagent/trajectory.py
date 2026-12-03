@@ -207,18 +207,18 @@ def _spatial_neighbors(xy, slices, k=K):
     return out
 
 
-_CACHE = {}  # graphs of the last few cell sets ordered (trajectory.run), most recent last
+_CACHE, _CACHE_LOCK = {}, __import__("threading").Lock()  # graphs of the last few cell sets ordered (trajectory.run), most recent last
+__import__("stagent.jobs", fromlist=["cache"]).cache(_CACHE, _CACHE_LOCK)  # (what a stopped run added: dropped)
 CACHE_SETS = 2
 
 
 def _cache_for(key):
-    if key in _CACHE:
-        _CACHE[key] = _CACHE.pop(key)
-    else:
-        _CACHE[key] = {}
+    with _CACHE_LOCK:
+        c = _CACHE.pop(key, None)
+        _CACHE[key] = c if c is not None else {}
         while len(_CACHE) > CACHE_SETS:
             _CACHE.pop(next(iter(_CACHE)))
-    return _CACHE[key]
+        return _CACHE[key]
 
 
 # ---------------- genes and composition along t ----------------

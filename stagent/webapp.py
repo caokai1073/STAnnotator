@@ -467,6 +467,17 @@ def _all_gene_tops(X):
     return out
 
 
+def _stored_counts(sample_id):
+    """The number of stored counts of a sample's counts.npz, from its archive's directory (the matrix is not read): the
+    size of its data array over 4 bytes (float32 counts; an over-estimate for wider types). 0 when unknown."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(config.SAMPLES / sample_id / "counts.npz") as z:
+            return max(0, z.getinfo("data.npy").file_size - 128) // 4
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return 0
+
+
 def slice_tops(sample_id, gene=None):
     """{GENE: top} of a sample's panel genes (gene_top of each), kept in memory and on disk next to its counts
     (gene_tops.json, by the counts file's time: a new import or filter computes them again). Up to
@@ -488,9 +499,10 @@ def slice_tops(sample_id, gene=None):
                 tops = None
         if tops is None:
             tops = {}
-            X = shared_counts(config.SAMPLES / sample_id)
-            if X.nnz <= GENE_TOPS_ONE_PASS:
-                tops = {g.upper(): t for g, t in zip(panel_genes(sample_id), _all_gene_tops(X))}
+            if _stored_counts(sample_id) <= GENE_TOPS_ONE_PASS:  # (above: no need to read the whole matrix here)
+                X = shared_counts(config.SAMPLES / sample_id)
+                if X.nnz <= GENE_TOPS_ONE_PASS:
+                    tops = {g.upper(): t for g, t in zip(panel_genes(sample_id), _all_gene_tops(X))}
             changed = True
         else:
             changed = False
@@ -967,16 +979,19 @@ async def api_viewer_state(req: Request):
     """The page reports what it shows; the agent's use_viewer_session reads it. The annotation shown gets its counts
     read in the background (_preload_shown)."""
     b = await req.json()
+    before = claudelink.viewer_state().get("session")
     claudelink.write_viewer_state(sample=b.get("sample"), session=b.get("session"), version=b.get("version"))
-    if b.get("session"):
-        threading.Thread(target=_preload_shown, args=(str(b["session"]),), daemon=True).start()
+    sid = str(b["session"]) if b.get("session") else None
+    held = review_app._sessions.get(sid) if sid else None
+    if sid and (sid != before or held is None or held._counts is None):  # (a new version of the same: nothing to do)
+        threading.Thread(target=_preload_shown, args=(sid, sid != before), daemon=True).start()
     return _json({"ok": True})
 
 
 _preload_lock = threading.Lock()
 
 
-def _preload_shown(sid):
+def _preload_shown(sid, switched=True):
     """The annotation the page shows, ready for coloring by a gene: the counts of the annotations no longer shown let
     go (when no run is going: a run of all slices reads every slice's), its own read, and the tops of the genes'
     color scales computed for the slices of its project that have none yet (gene_tops.json, kept). One at a time; a
@@ -988,7 +1003,7 @@ def _preload_shown(sid):
             with _cell_tables.lock:
                 tables = list(_cell_tables.values())
             held = [x for c in tables for x in getattr(c, "sessions", ())] + list(review_app._sessions.values())
-            if any(getattr(x, "id", None) != sid and getattr(x, "_counts", None) is not None for x in held):
+            if switched and any(getattr(x, "id", None) != sid and getattr(x, "_counts", None) is not None for x in held):
                 jobs.release_when_idle()  # (_slim_caches: every annotation but the one shown lets its counts go)
             s = review_app._session(sid)
             if s.meta.get("image_only") or not (config.SAMPLES / s.sample_id / "counts.npz").exists():
@@ -996,8 +1011,8 @@ def _preload_shown(sid):
             s.counts
             pid = projects.project_of(s.sample_id)
             ids = [s.sample_id] + ([x for x in projects.load(pid)["samples"] if x != s.sample_id] if pid else [])
-            for x in ids:
-                if (config.SAMPLES / x / "counts.npz").exists():
+            for x in ids:  # (a slice above GENE_TOPS_ONE_PASS: its tops gene by gene when asked, not its whole counts now)
+                if (config.SAMPLES / x / "counts.npz").exists() and (x == s.sample_id or _stored_counts(x) <= GENE_TOPS_ONE_PASS):
                     slice_tops(x)
         except Exception as e:  # (a background convenience: coloring by a gene reads them itself otherwise)
             print(f"preload of {sid}: {e}")
@@ -2185,7 +2200,8 @@ def _slim_caches():
         if hasattr(c, "slim"):
             c.slim()
     from . import communication
-    communication._graphs.clear()  # (the neighbor pairs of the slices Signal ran on: found again in a second or two)
+    with communication._graphs_lock:  # (the neighbor pairs of the slices Signal ran on: found again in a second or two)
+        communication._graphs.clear()
     for s in held:
         if getattr(s, "id", None) != keep:
             s._counts = None

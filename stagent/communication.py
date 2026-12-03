@@ -33,6 +33,8 @@ NOTE = ("Co-expression of a ligand and its receptor in neighboring cells suggest
         "levels, processing and activity are not measured). Small panels hold few complete pairs. Transcripts of "
         "neighbors picked up by segmentation (spillover) can make a cell look like it expresses a ligand or receptor.")
 _graphs: dict = {}
+_graphs_lock = __import__("threading").Lock()
+__import__("stagent.jobs", fromlist=["cache"]).cache(_graphs, _graphs_lock)  # (what a stopped run added: dropped)
 
 
 def species(genes):
@@ -76,7 +78,9 @@ def load_resource(genes, resource="all", nonprotein=False):
 def _slice_edges(s, kind, radius):
     """Neighbor pairs of one annotation's cells: (sender rows, receiver rows, weights), cached per sample."""
     key = (s.sample_id, s._cells_mtime, kind, float(radius))
-    if key not in _graphs:
+    with _graphs_lock:
+        hit = _graphs.get(key)
+    if hit is None:
         xy = s.cells[["x", "y"]].to_numpy()
         k = MAX_NB[kind]
         d, nb = cKDTree(xy).query(xy, k=k + 1, distance_upper_bound=float(radius))
@@ -86,10 +90,12 @@ def _slice_edges(s, kind, radius):
         src = nb[ok].astype(np.int32)
         w = (np.ones(len(src), np.float32) if kind == "contact" else
              np.exp(-d[ok] ** 2 / (2 * (radius / 2) ** 2)).astype(np.float32))
-        while len(_graphs) >= 6:
-            _graphs.pop(next(iter(_graphs)))
-        _graphs[key] = (src, dst, w)
-    return _graphs[key]
+        hit = (src, dst, w)
+        with _graphs_lock:
+            while len(_graphs) >= 6:
+                _graphs.pop(next(iter(_graphs)))
+            _graphs[key] = hit
+    return hit
 
 
 def _edges(c, kind, radius):
