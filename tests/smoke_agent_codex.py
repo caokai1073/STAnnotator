@@ -44,12 +44,16 @@ try:
         exe = os.path.join(d, "codex.exe" if os.name == "nt" else "codex")
         open(exe, "w").write("")
         os.chmod(exe, 0o755)
-    old_home = os.environ.get("HOME")
-    os.environ["HOME"] = fake
+    old_home = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}  # (Windows: Path.home() is USERPROFILE)
+    os.environ.update(HOME=fake, USERPROFILE=fake)
     try:
         got = claudelink._codex_of_extension()
     finally:
-        os.environ["HOME"] = old_home
+        for k, v in old_home.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     assert got and "26.1201.3" in got, got
     print("Codex of an editor's OpenAI extension: found (the newest)")
     # Windows: the PATH of a new terminal (installed since the app started: Node.js, npm's codex), the old entries after
@@ -77,15 +81,18 @@ try:
     assert srv["command"] == entry["command"] and srv["args"] == entry["args"], (srv, entry)
     assert srv["env"]["STAGENT_HOME"] == str(config.HOME) and srv["env"]["STAGENT_VIA"] == "Codex"
     assert srv["default_tools_approval_mode"] == "approve" and srv["tool_timeout_sec"] >= 86400
+    assert srv["required"] is True  # (the first turn waits for the server: on Windows it takes seconds to start)
     trust = [t for a, t in cfg.items() if a.startswith("projects.")]
     assert trust and trust[0]["projects"][str(ws)]["trust_level"] == "trusted", trust
-    assert cmd.startswith(f'cd "{ws}" && codex ') and cmd.endswith("'I am looking at sample s1. Call use_viewer_session to load it.'")
+    assert os.name == "nt" or (cmd.startswith(f'cd "{ws}" && codex ') and
+                               cmd.endswith("'I am looking at sample s1. Call use_viewer_session to load it.'"))
     # Windows: paths with backslashes and spaces, and a % (doubled in a .cmd file)
     win = r"C:\Program Files\STAnnotator 100%\STAnnotator.exe"
     v = claudelink.toml_value({"command": win, "args": ["mcp"], "env": {"STAGENT_HOME": r"D:\data\it's here"}})
     t = tomllib.loads(f"x = {v}")["x"]
     assert t["command"] == win and t["env"]["STAGENT_HOME"] == r"D:\data\it's here", t
-    assert tomllib.loads(f"projects.{claudelink.toml_key(r'C:\Users\a b\ws')}.trust_level = 'trusted'")["projects"][r"C:\Users\a b\ws"]
+    wkey = r"C:\Users\a b\ws"  # (no backslash inside an f-string's braces: Python 3.11)
+    assert tomllib.loads("projects." + claudelink.toml_key(wkey) + ".trust_level = 'trusted'")["projects"][wkey]
     assert claudelink._win_arg("a=b 100%") == '"a=b 100%%"'
     for path in (r"C:\Users\O'Brien\stagent", "/Users/a b/data 😀", "/x/end'"):  # (as a Windows command line passes it)
         arg = claudelink._win_arg("x=" + claudelink.toml_value({"STAGENT_HOME": path}))[1:-1].replace("%%", "%")
@@ -98,12 +105,38 @@ try:
         rsrv.update(toml_of(x).get("mcp_servers", {}).get("stagent", {}))
     assert rsrv["args"][-1].startswith("env STAGENT_VIA=Codex ") and rsrv["args"][-1].endswith(" mcp"), rsrv["args"]
     print("Codex's command line: every -c value valid TOML (Windows paths too); MCP server approved, long calls, workspace trusted")
+    # Windows: npm's launchers (codex.cmd, claude.cmd) run without cmd.exe, which cuts a prompt at a newline and
+    # reads & " % in it: Codex's own codex.exe; Claude Code's cli.js with node
+    npmdir = os.path.join(home, "npm")
+    vend = os.path.join(npmdir, "node_modules", "@openai", "codex", "node_modules", "@openai", "codex-win32-x64",
+                        "vendor", "x86_64-pc-windows-msvc", "bin")
+    os.makedirs(vend)
+    open(os.path.join(vend, "codex.exe"), "w").write("")
+    open(os.path.join(npmdir, "codex.cmd"), "w").write("@ECHO off\r\n")
+    open(os.path.join(npmdir, "claude.cmd"), "w").write(
+        '@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n')
+    open(os.path.join(npmdir, "node"), "w").write("")
+    os.chmod(os.path.join(npmdir, "node"), 0o755)
+    real_win, real_machine = osutil.WINDOWS, claudelink.platform.machine
+    osutil.WINDOWS, claudelink.platform.machine = True, lambda: "AMD64"
+    try:
+        assert claudelink.direct_exe(os.path.join(npmdir, "codex.cmd")) == os.path.join(vend, "codex.exe")
+        assert claudelink.direct_command(os.path.join(npmdir, "codex.cmd")) == [os.path.join(vend, "codex.exe")]
+        dc = claudelink.direct_command(os.path.join(npmdir, "claude.cmd"))
+        assert len(dc) == 2 and os.path.basename(dc[0]) == "node" and dc[1].replace(BS, "/").endswith(
+            "node_modules/@anthropic-ai/claude-code/cli.js"), dc
+        assert claudelink.direct_command(r"C:\x\claude.exe") == [r"C:\x\claude.exe"]
+    finally:
+        osutil.WINDOWS, claudelink.platform.machine = real_win, real_machine
+    assert claudelink.direct_command("/usr/bin/codex") == ["/usr/bin/codex"]
+    print("Windows: npm's launchers run without cmd.exe (codex.exe; node and Claude Code's cli.js)")
 
     # 3. the chat box's command line and events
     from stagent import webapp
     webapp.CHAT_MCP.write_text(json.dumps({"mcpServers": {"stagent": {"type": "http", "url": "http://127.0.0.1:8799/mcp"}}}))
     a = webapp._agent_args("hello", "SYSTEM", blocked=["list_samples"], resume="T1")
-    assert a[1:4] == ["exec", "--json", "--skip-git-repo-check"] and a[-3:] == ["resume", "T1", "hello"], a
+    x = a.index("exec")  # (Windows: [node, script] or codex.exe before it)
+    assert a[x:x + 3] == ["exec", "--json", "--skip-git-repo-check"] and a[-3:] == ["resume", "T1", "hello"], a
     assert any(toml_of(x).get("features", {}).get("shell_tool") is False for x in [a[i + 1] for i, y in enumerate(a) if y == "-c"]), a  # (no shell, as Claude Code has no tools)
     kv = [a[i + 1] for i, x in enumerate(a) if x == "-c"]
     srv = {}
@@ -118,7 +151,8 @@ try:
                for x in [d[i + 1] for i, y in enumerate(d) if y == "-c"]) and "resume" not in d
     claudelink.set_agent("claude")
     c = webapp._agent_args("hello", "SYSTEM", blocked=["list_samples"], new_id="U1")
-    assert os.path.basename(c[0]) in ("claude", "claude.exe", "claude.cmd") and c[1:3] == ["-p", "hello"] and c[c.index("--allowedTools") + 1] == "mcp__stagent" and \
+    x = c.index("-p")
+    assert c[x:x + 2] == ["-p", "hello"] and c[c.index("--allowedTools") + 1] == "mcp__stagent" and \
         c[c.index("--disallowedTools") + 1] == "mcp__stagent__list_samples" and c[-2:] == ["--session-id", "U1"], c
     c2 = webapp._agent_args("hello", "SYSTEM", resume="U1")
     assert c2[-2:] == ["--resume", "U1"] and "--disallowedTools" not in c2

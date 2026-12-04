@@ -242,7 +242,10 @@ def codex_args(ws):
         out += ["-c", f"mcp_servers.stagent.{k}={toml_value(v)}"]
     out += ["-c", "mcp_servers.stagent.default_tools_approval_mode='approve'",
             "-c", f"mcp_servers.stagent.tool_timeout_sec={CODEX_TOOL_TIMEOUT_S}",
-            "-c", "mcp_servers.stagent.startup_timeout_sec=120"]
+            "-c", "mcp_servers.stagent.startup_timeout_sec=120",
+            # (wait for it before the first turn: its start takes seconds on Windows, and a first turn without its
+            # tools gave up "STAnnotator tools unavailable")
+            "-c", "mcp_servers.stagent.required=true"]
     if "'" not in str(ws):  # (a folder with ' could not be given in a Windows command line: Codex may then ask once)
         out += ["-c", f"projects.{toml_key(str(ws))}.trust_level='trusted'"]
     return out
@@ -264,6 +267,61 @@ def claude_code_command(prompt=None, remote=None):
     else:
         cmd = f'cd "{ws}" && claude ' + (f"'{prompt}' " if prompt else "") + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     return cmd, ws
+
+
+def direct_exe(path):
+    """Windows: the program behind an npm launcher (codex.cmd: the codex.exe its package carries), so that it runs
+    without cmd.exe, which cuts arguments at a newline and reads & " ^ % in them; else path as it is."""
+    p = Path(str(path or ""))
+    if not osutil.WINDOWS or p.suffix.lower() not in (".cmd", ".bat", ".ps1") or p.stem.lower() != "codex":
+        return str(path) if path else path
+    pkg = p.parent / "node_modules" / "@openai" / "codex"
+    hits = sorted(glob.glob(str(pkg / "node_modules" / "@openai" / "codex-win32-*" / "vendor" / "*" / "bin" / "codex.exe")) +
+                  glob.glob(str(pkg / "vendor" / "*" / "bin" / "codex.exe")))
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    mine = [h for h in hits if f"win32-{arch}" in h or ("aarch64" in h) == (arch == "arm64")]
+    return (mine or hits or [str(path)])[0]
+
+
+def direct_command(path):
+    """The command line start of an agent run without a shell (the chat box): [exe], or Windows' [node, script] for an
+    npm launcher whose package has no program of its own (Claude Code's cli.js), so no cmd.exe parses the prompt."""
+    exe = direct_exe(path)
+    if not osutil.WINDOWS or Path(str(exe)).suffix.lower() not in (".cmd", ".bat", ".ps1"):
+        return [exe]
+    try:  # npm's launcher names its script: "%dp0%\node_modules\...\cli.js" %*
+        text = Path(exe).read_text(encoding="utf-8", errors="replace")
+        m = re.search(r'"%(?:~)?dp0%\\?([^"]+?\.[cm]?js)"', text)
+        node = shutil.which("node", path=osutil.fresh_path() + os.pathsep + str(Path(exe).parent))
+        if m and node:
+            return [node, str(Path(exe).parent / m.group(1))]
+    except OSError:
+        pass
+    return [exe]
+
+
+def agent_alive(a=None):
+    """Whether the agent a (claude / codex) the app opened still runs: True / False from its console's process
+    (Windows) or its Terminal tab (macOS), None when the app cannot tell (not opened by it, another system)."""
+    a = a or agent()
+    recs = sorted(config.HOME.glob(f"claude_workspace*/{a}_console.txt" if osutil.WINDOWS else f"claude_workspace*/{a}_tab.txt"))
+    if not recs:
+        return None
+    for rec in recs:
+        try:
+            v = rec.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if osutil.WINDOWS and v.isdigit() and osutil.pid_alive(int(v)):
+            # (the console is cmd.exe /k: it stays open after the agent ends; the agent is its child program)
+            kids = osutil.child_names(int(v))
+            if kids is None or [x for x in kids if x not in ("conhost.exe", "openconsole.exe")]:
+                return True
+        if not osutil.WINDOWS and platform.system() == "Darwin" and v.startswith("/dev/tty"):
+            ps = subprocess.run(["ps", "-t", v[len("/dev/"):], "-o", "comm="], capture_output=True, text=True).stdout
+            if any(Path(x.strip()).name in (a, "node") for x in ps.splitlines()):
+                return True
+    return False if (osutil.WINDOWS or platform.system() == "Darwin") else None
 
 
 def _sh_arg(x):
@@ -316,10 +374,10 @@ def _open_windows(ws, prompt, exe, send=None):
     if running:
         osutil.terminate(int(old), tree=True)
     if a == "codex":
-        line = (f'call "{exe}"' if exe else "codex") + (" resume --last" if running else "") + " " + \
+        line = (f'"{direct_exe(exe)}"' if exe else "codex") + (" resume --last" if running else "") + " " + \
             " ".join(_win_arg(x) for x in codex_args(ws)) + (f" {_cmd_quote(prompt)}" if prompt else "")
     else:
-        line = (f'call "{exe}"' if exe else "claude") + (" --continue" if running else "") + \
+        line = (f'"{exe}"' if exe else "claude") + (" --continue" if running else "") + \
             (f" {_cmd_quote(prompt)}" if prompt else "") + " " + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     body = ["@echo off", "chcp 65001 >nul", f"title {_title(a)}", f'cd /d "{ws}"']
     if not exe:

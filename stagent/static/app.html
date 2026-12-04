@@ -4934,10 +4934,11 @@ $("busyStop").onclick = async () => {
   busyHide();
   try {
     const r = await post(`/api/s/${sid}/refine/cancel`, {});
-    if (r && r.agent_here === false && native() && native().close_claude) await closeLocalAgent(r.agent);
-    const stopped = !r || r.agent_here === false || r.ended > 0;  // (on a server the app here ends it)
-    toast(stopped ? "Cancelled: the agent was stopped. Agent review asks it again."
-      : "Cancelled: no proposal is taken now (no agent window of the app was open to stop). Agent review asks again.", 6000);
+    let ended = r ? r.ended : null;
+    if (r && r.agent_here === false && native() && native().close_claude) ended = await closeLocalAgent(r.agent);  // (on a server the app here ends it)
+    toast(ended > 0 ? "Cancelled: the agent was stopped. Agent review asks it again."
+      : ended === 0 ? "Cancelled: no proposal is taken now (the agent had not started or its window was already closed). Agent review asks again."
+      : "Cancelled: no proposal is taken now. Agent review asks again.", 6000);
   } catch (e) { toast(`Could not cancel: ${e.message}`, 6000); }
   rfPoll();
 };
@@ -5184,8 +5185,9 @@ async function agentPost(path, data) {  // a request the agent is asked to do: w
 }
 async function closeLocalAgent(agent) {  // working on a server: the app on this computer ends the agent the review was
   // asked of (agent: as the server recorded it; else the one this page asked)
-  try { await native().close_claude(agent || RF.askedAgent || st.agent); }
-  catch (e) { try { await native().close_claude(); } catch (e2) { /* (closed already) */ } }  // (an app here from before: both)
+  // returns how many it ended (null: not known)
+  try { const d = await native().close_claude(agent || RF.askedAgent || st.agent); return Array.isArray(d) ? d.length : null; }
+  catch (e) { try { await native().close_claude(); } catch (e2) { /* (closed already) */ } return null; }  // (an app here from before: both)
 }
 function rfHanded(r, token) {  // the request went to the agent: Claude Code (desktop) or the server viewer's chat
   if (token && RF.cancelled === token) {  // Cancel was clicked while the request was on its way: it stays cancelled

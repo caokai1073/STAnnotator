@@ -194,8 +194,11 @@ def spawn(job, work):
     """Run work() in a thread as the stoppable run `job` (work reports its progress and errors itself)."""
     prev = RUNS.get(job)
     if prev is not None and prev.thread is not None and prev.thread.is_alive():
-        if not prev.stop_asked:
-            raise RuntimeError("it is still running")
+        if not prev.stop_asked and not prev.finished:
+            prev.thread.join(2.0)  # (its last steps after the page saw it done)
+            if prev.thread.is_alive() and not prev.finished:
+                raise RuntimeError("it is still running")
+        # (stopped, or done and only giving back its memory: the page saw it done; the new run waits for its end)
         prev.thread.join(WAIT_S)
         if prev.thread.is_alive():
             raise RuntimeError("the stopped run is still ending: try again in a moment")

@@ -1358,6 +1358,15 @@ def _agent_online():
         claudelink.check_online()
 
 
+def _agent_still_open(agent):
+    """Whether the agent asked may still be at work: False only when the desktop app opened its window and that window
+    is gone (Windows console, macOS Terminal tab): the agent gave up or was closed and holds nothing back. Else True
+    (the app cannot tell: an agent the user runs in a terminal or on another computer)."""
+    if desktop_mode() and os.environ.get("STAGENT_REMOTE") != "1":
+        return claudelink.agent_alive(agent) is not False
+    return True
+
+
 def _chosen_agent(b):
     """The agent the page asks with (it knows it on a server, where the agent runs on the user's computer), else this
     computer's."""
@@ -1371,7 +1380,7 @@ def _agent_busy(b, key, label, running, start=True, cancel=False):
     checked, noted later with claudelink.task_start when the agent is really asked). cancel: the app can Cancel it."""
     agent = _chosen_agent(b)
     if not b.get("force"):
-        t = claudelink.task_busy(key, agent, running)
+        t = claudelink.task_busy(key, agent, lambda t: _agent_still_open(t["agent"]) and running(t))
         if t is not None:
             mins = max(1, round((time.time() - float(t["time"])) / 60))
             other = claudelink.AGENTS.get(t["agent"], t["agent"])
@@ -1450,7 +1459,9 @@ async def api_claude_review(req: Request):
         return _json({"error": f"unknown scope {scope!r}"}, 400)
     v = s.state()["version"]
     label = advice.SCOPES[scope]["label"]
-    rkey, rlabel = f"review:{s.id}:{scope}", f"reviewing the {label.lower()} of this annotation (Review)"
+    rkey = f"review:{s.id}:{scope}"
+    rlabel = ("reviewing this annotation (Review)" if scope == "annotation" else
+              f"reviewing the {label.lower()} of this annotation (Review)")
     busy = _agent_busy(b, rkey, rlabel, lambda t: advice.status(s, scope)["preparing"], start=False)
     if busy is not None:
         return busy
@@ -5199,7 +5210,7 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
     if claudelink.agent() == "codex":
         tv = claudelink.toml_value
         url = json.loads(CHAT_MCP.read_text(encoding="utf-8"))["mcpServers"]["stagent"]["url"]
-        args = [claudelink.agent_path() or "codex", "exec", "--json", "--skip-git-repo-check",
+        args = [*claudelink.direct_command(claudelink.agent_path() or "codex"), "exec", "--json", "--skip-git-repo-check",
                 "-c", "features.shell_tool=false",  # (no shell: only stagent's tools, as Claude Code's --tools "" leaves it)
                 "-c", "approval_policy='never'", "-c", "sandbox_mode='read-only'",
                 "-c", f"mcp_servers.stagent.url={tv(url)}",
@@ -5211,7 +5222,7 @@ def _agent_args(prompt, system, allowed=None, blocked=None, resume=None, new_id=
         if blocked:
             args += ["-c", f"mcp_servers.stagent.disabled_tools={tv(list(blocked))}"]
         return args + (["resume", resume] if resume else []) + [prompt]
-    args = [claudelink.claude_code_path() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+    args = [*claudelink.direct_command(claudelink.claude_code_path() or "claude"), "-p", prompt, "--output-format", "stream-json", "--verbose",
             "--tools", "", "--mcp-config", str(CHAT_MCP), "--strict-mcp-config",
             "--allowedTools", " ".join(f"mcp__stagent__{t}" for t in allowed) if allowed else "mcp__stagent"]
     if blocked:
@@ -5280,7 +5291,12 @@ async def _agent_lines(proc):
             yield {"kind": "text", "text": it["text"]}
         elif t in ("turn.failed", "error"):
             yield {"kind": "error", "text": str((e.get("error") or {}).get("message") or e.get("message") or e)}
-    err = (await err_task).decode(errors="replace")
+    raw = await err_task
+    try:
+        err = raw.decode("utf-8")
+    except UnicodeDecodeError:  # (cmd.exe and Windows tools write the system's code page, e.g. cp936)
+        import locale
+        err = raw.decode(locale.getpreferredencoding(False) or "utf-8", errors="replace")
     await proc.wait()
     yield {"kind": "end", "returncode": proc.returncode, "stderr": err}
 

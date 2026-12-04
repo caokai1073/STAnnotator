@@ -79,6 +79,31 @@ try:
     claudelink._tasks_file().write_text(json.dumps(t))
     assert claudelink.task_busy("align:s1", "claude", lambda t: True) is None
     print("a task asked more than 30 minutes ago: given up")
+    # the desktop app: an agent whose window is gone (it gave up, the user closed it) holds nothing back
+    t = claudelink.tasks()
+    t["align:s1"]["time"] = time.time()
+    claudelink._tasks_file().write_text(json.dumps(t))
+    ws = claudelink.workspace()
+    (ws / "codex_console.txt").write_text("999999")  # (a console process that has ended)
+    real_win, real_alive = claudelink.osutil.WINDOWS, claudelink.osutil.pid_alive
+    os.environ["STAGENT_DESKTOP"] = "1"
+    claudelink.osutil.WINDOWS, claudelink.osutil.pid_alive = True, lambda pid: False
+    real_kids = claudelink.osutil.child_names
+    try:
+        claudelink.osutil.pid_alive = lambda pid: True  # the console still open (cmd.exe /k) ...
+        claudelink.osutil.child_names = lambda pid: ["codex.exe", "conhost.exe"]
+        assert claudelink.agent_alive("codex") is True  # ... with Codex in it
+        claudelink.osutil.child_names = lambda pid: ["conhost.exe"]
+        assert claudelink.agent_alive("codex") is False  # ... Codex ended in it
+        claudelink.osutil.pid_alive = lambda pid: False
+        assert claudelink.agent_alive("codex") is False
+        assert not webapp._agent_still_open("codex")
+        assert webapp._agent_busy({"agent": "claude"}, "align:s1", "aligning", webapp._align_running("s1"), start=False) is None
+    finally:
+        claudelink.osutil.WINDOWS, claudelink.osutil.pid_alive = real_win, real_alive
+        claudelink.osutil.child_names = real_kids
+        os.environ.pop("STAGENT_DESKTOP", None)
+    print("desktop app: the other agent's window closed: no longer waited for")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

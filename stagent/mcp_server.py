@@ -221,7 +221,7 @@ Every change is a version (history, diff, revert). export writes a CSV with one 
 language of the user's message, keeping cell type and region names as they are."""
 
 
-mcp = FastMCP("stagent", instructions=INSTRUCTIONS)
+mcp = FastMCP("stagent", instructions=INSTRUCTIONS, log_level="WARNING")  # (no INFO line per request on the agent's stderr)
 _active: dict = {}
 IMAGE_TOOLS = ("show_area", "show_he", "show_tissue_overview", "show_region_map")
 _image_looked: dict = {}  # annotation id -> when the agent last looked at its image (an image tool that answered)

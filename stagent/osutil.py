@@ -288,6 +288,42 @@ def pid_alive(pid):
         return False
 
 
+def child_names(pid):
+    """Windows: the program names (lowercase) of process pid's child processes (Toolhelp snapshot); [] elsewhere, None
+    when they cannot be read."""
+    if not WINDOWS:
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+    k = ctypes.windll.kernel32
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for f in (k.Process32FirstW, k.Process32NextW):
+        f.argtypes, f.restype = [wintypes.HANDLE, ctypes.POINTER(PE)], wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k.CreateToolhelp32Snapshot(0x2, 0)  # (TH32CS_SNAPPROCESS)
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return None
+    out = []
+    try:
+        e = PE()
+        e.dwSize = ctypes.sizeof(PE)
+        ok = k.Process32FirstW(snap, ctypes.byref(e))
+        while ok:
+            if e.th32ParentProcessID == int(pid):
+                out.append(e.szExeFile.lower())
+            ok = k.Process32NextW(snap, ctypes.byref(e))
+    finally:
+        k.CloseHandle(snap)
+    return out
+
+
 def terminate(pid, tree=False):
     """Ask process pid to end (Windows: taskkill, with its child processes when tree)."""
     if WINDOWS:
