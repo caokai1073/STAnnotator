@@ -312,20 +312,29 @@ def with_npm_env(env, exe):
 
 
 def direct_command(path):
-    """The command line start of an agent run without a shell (the chat box): [exe], or Windows' [node, script] for an
-    npm launcher whose package has no program of its own (Claude Code's cli.js), so no cmd.exe parses the prompt."""
+    """The command line start of an agent run without a shell (the chat box): [exe], or for a Windows npm launcher
+    (.cmd) what it runs: the package's own program (Claude Code 2.1.3xx: bin\\claude.exe; Codex: codex.exe), else
+    [node, script] (earlier Claude Code: cli.js), so no cmd.exe parses the prompt."""
     exe = direct_exe(path)
     if not osutil.WINDOWS or Path(str(exe)).suffix.lower() not in (".cmd", ".bat", ".ps1"):
         return [exe]
-    try:  # npm's launcher names its script: "%dp0%\node_modules\...\cli.js" %*
+    try:  # npm's launcher names its target: "%dp0%\node_modules\...\claude.exe" %* or "...\cli.js" %*
         text = Path(exe).read_text(encoding="utf-8", errors="replace")
-        m = re.search(r'"%(?:~)?dp0%\\?([^"]+?\.[cm]?js)"', text)
-        node = shutil.which("node", path=osutil.fresh_path() + os.pathsep + str(Path(exe).parent))
-        if m and node:
-            return [node, str(Path(exe).parent / m.group(1))]
+        for m in re.finditer(r'"%(?:~)?dp0%\\?(node_modules\\[^"%]+?\.(?:exe|[cm]?js))"', text, re.I):  # (not its node.exe)
+            target = Path(exe).parent.joinpath(*re.split(r"[\\/]", m.group(1)))
+            if m.group(1).lower().endswith(".exe"):
+                if target.exists():
+                    return [str(target)]
+                continue
+            node = shutil.which("node", path=osutil.fresh_path() + os.pathsep + str(Path(exe).parent))
+            if node:
+                return [node, str(target)]
     except OSError:
         pass
     return [exe]
+
+
+AGENT_START_S = 30  # a window opened (or sent a request) this recently counts as the agent's, before the agent shows
 
 
 def agent_alive(a=None):
@@ -340,12 +349,20 @@ def agent_alive(a=None):
             v = rec.read_text(encoding="utf-8").strip()
         except OSError:
             continue
+        try:  # (opened or sent a request just now: the agent may not have started in it yet)
+            starting = time.time() - rec.stat().st_mtime < AGENT_START_S
+        except OSError:
+            starting = False
         if osutil.WINDOWS and v.isdigit() and osutil.pid_alive(int(v)):
+            if starting:
+                return True
             # (the console is cmd.exe /k: it stays open after the agent ends; the agent is its child program)
             kids = osutil.child_names(int(v))
             if kids is None or [x for x in kids if x not in ("conhost.exe", "openconsole.exe")]:
                 return True
         if not osutil.WINDOWS and platform.system() == "Darwin" and v.startswith("/dev/tty"):
+            if starting:
+                return True
             ps = subprocess.run(["ps", "-t", v[len("/dev/"):], "-o", "comm="], capture_output=True, text=True).stdout
             if any(Path(x.strip()).name in (a, "node") for x in ps.splitlines()):
                 return True
@@ -405,7 +422,7 @@ def _open_windows(ws, prompt, exe, send=None):
         line = (f'"{direct_exe(exe)}"' if exe else "codex") + (" resume --last" if running else "") + " " + \
             " ".join(_win_arg(x) for x in codex_args(ws)) + (f" {_cmd_quote(prompt)}" if prompt else "")
     else:
-        line = (f'"{exe}"' if exe else "claude") + (" --continue" if running else "") + \
+        line = (" ".join(f'"{x}"' for x in direct_command(exe)) if exe else "claude") + (" --continue" if running else "") + \
             (f" {_cmd_quote(prompt)}" if prompt else "") + " " + _model_flag() + f'--mcp-config "{ws / "stagent_mcp.json"}"'
     body = ["@echo off", "chcp 65001 >nul", f"title {_title(a)}", f'cd /d "{ws}"']
     if not exe:

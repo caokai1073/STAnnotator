@@ -3,7 +3,7 @@ the workspace (AGENTS.md beside CLAUDE.md), Codex's command line (each -c value 
 the stagent MCP server approved, its calls allowed to run long, the workspace trusted), the chat box's command line
 and its JSON events for both agents, Codex's conversations found for a bug report (account ids and images left out),
 and /api/config and /api/claude/model. Needs no Claude Code or Codex. Runs in a temporary data folder."""
-import asyncio, json, os, shutil, sys, tempfile, tomllib
+import asyncio, json, os, re, shutil, sys, tempfile, tomllib
 home = tempfile.mkdtemp(prefix="stagent_agent_")
 os.environ["STAGENT_HOME"] = home
 os.environ["STAGENT_SETTINGS_DIR"] = os.path.join(home, "cfg")
@@ -29,7 +29,7 @@ try:
     except ValueError:
         pass
     st = claudelink.status()
-    assert st["agent"] == "codex" and st["agent_name"] == "Codex" and "codex login" in st["install"], st
+    assert st["agent"] == "codex" and st["agent_name"] == "Codex" and re.search(r"codex(\.cmd)? login", st["install"]), st
     try:
         claudelink.set_agent("gemini")
         raise AssertionError("an unknown agent was accepted")
@@ -127,6 +127,17 @@ try:
         assert len(dc) == 2 and os.path.splitext(os.path.basename(dc[0]))[0].lower() == "node" and dc[1].replace(BS, "/").endswith(
             "node_modules/@anthropic-ai/claude-code/cli.js"), dc
         assert claudelink.direct_command(r"C:\x\claude.exe") == [r"C:\x\claude.exe"]
+        # Claude Code 2.1.3xx from npm: claude.cmd runs the package's bin\claude.exe (no node); node.exe beside the
+        # launcher (Node.js installer's folder) is not taken for the agent
+        npm2 = os.path.join(home, "npm2")
+        cbin = os.path.join(npm2, "node_modules", "@anthropic-ai", "claude-code", "bin")
+        os.makedirs(cbin)
+        open(os.path.join(cbin, "claude.exe"), "w").write("")
+        open(os.path.join(npm2, "node.exe"), "w").write("")
+        open(os.path.join(npm2, "claude.cmd"), "w").write(
+            '@ECHO off\r\nIF EXIST "%dp0%\\node.exe" (echo x)\r\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n')
+        assert claudelink.direct_command(os.path.join(npm2, "claude.cmd")) == [os.path.join(cbin, "claude.exe")], \
+            claudelink.direct_command(os.path.join(npm2, "claude.cmd"))
         # codex.exe run directly gets what npm's codex.js gives it (codex doctor: installed by npm)
         ne = claudelink.with_npm_env({"PATH": "p", "CODEX_MANAGED_BY_PNPM": "1"}, os.path.join(vend, "codex.exe"))
         assert ne["CODEX_MANAGED_BY_NPM"] == "1" and "CODEX_MANAGED_BY_PNPM" not in ne and ne["PATH"] == "p", ne

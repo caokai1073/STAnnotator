@@ -85,6 +85,8 @@ try:
     claudelink._tasks_file().write_text(json.dumps(t))
     ws = claudelink.workspace()
     (ws / "codex_console.txt").write_text("999999")  # (a console process that has ended)
+    old = time.time() - claudelink.AGENT_START_S - 5
+    os.utime(ws / "codex_console.txt", (old, old))  # (opened a while ago: not starting any more)
     real_win, real_alive = claudelink.osutil.WINDOWS, claudelink.osutil.pid_alive
     os.environ["STAGENT_DESKTOP"] = "1"
     claudelink.osutil.WINDOWS, claudelink.osutil.pid_alive = True, lambda pid: False
@@ -95,6 +97,9 @@ try:
         assert claudelink.agent_alive("codex") is True  # ... with Codex in it
         claudelink.osutil.child_names = lambda pid: ["conhost.exe"]
         assert claudelink.agent_alive("codex") is False  # ... Codex ended in it
+        os.utime(ws / "codex_console.txt")  # ... or the console opened just now, Codex not started yet: still its
+        assert claudelink.agent_alive("codex") is True
+        os.utime(ws / "codex_console.txt", (old, old))
         claudelink.osutil.pid_alive = lambda pid: False
         assert claudelink.agent_alive("codex") is False
         assert not webapp._agent_still_open("codex")
