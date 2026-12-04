@@ -429,30 +429,42 @@ def _open_windows(ws, prompt, exe, send=None):
 TAB_TITLE = "STAnnotator - Claude Code"  # (Claude Code's; _title gives each agent's)
 # Bring the Terminal tab that runs this app's Claude Code to the front (found by the tty recorded when it was opened,
 # still running claude) and type the given message into it; otherwise open it in a new window (the message goes in as
-# the first prompt). Prints "existing <tty>" or "new <tty>".
+# the first prompt). Prints "existing <tty>" or "new <tty>" ("moved <tty>": its tab changed meanwhile, nothing typed).
 # (Claude Code changes the tab's title while it runs, so the title cannot identify the tab.)
 FOCUS_SCRIPT = """on run argv
   set theTTY to item 1 of argv
   set theScript to item 2 of argv
   set theTitle to item 3 of argv
   set theText to item 4 of argv
+  set theAgent to item 5 of argv
   tell application "Terminal"
     if theTTY is not "" then
-      repeat with w in windows
-        repeat with t in tabs of w
+      -- windows by their id, not their place: "window 2" is another window once the target is brought to the front,
+      -- and the text would go there (another agent, or the user's own shell)
+      set wids to id of every window
+      repeat with wref in wids
+        set wid to contents of wref
+        try
+          set nt to count of tabs of window id wid
+        on error
+          set nt to 0
+        end try
+        repeat with k from 1 to nt
           try
-            if (tty of t) is theTTY and (busy of t) then
-              set ps to processes of t
-              if ps contains "claude" or ps contains "node" or ps contains "codex" then
-                set selected of t to true
-                set index of w to 1
+            if (tty of tab k of window id wid) is theTTY and (busy of tab k of window id wid) then
+              set ps to processes of tab k of window id wid
+              if (theAgent is "codex" and ps contains "codex") or (theAgent is not "codex" and (ps contains "claude" or ps contains "node")) then
+                set selected of tab k of window id wid to true
+                set index of window id wid to 1
                 activate
                 if theText is not "" then
+                  set t to tab k of window id wid
+                  if (tty of t) is not theTTY then return "moved " & theTTY -- (never typed into another tab)
                   do script theText in t
                   -- Claude Code takes text that arrives at once as a paste, return included, and waits for
                   -- Enter: a lone return a moment later submits it (an Enter on an empty prompt does nothing)
                   delay 0.7
-                  do script "" in t
+                  if (tty of t) is theTTY then do script "" in t
                 end if
                 return "existing " & theTTY
               end if
@@ -556,9 +568,13 @@ def open_claude_code(sample=None, session=None, request=None, send_if_open=False
     focus, tab = ws / "focus_claude.applescript", _rec(ws, a, "tab")
     focus.write_text(FOCUS_SCRIPT, encoding="utf-8")
     tty = tab.read_text(encoding="utf-8").strip() if tab.exists() else ""
-    r = subprocess.run(["osascript", str(focus), tty, str(script), _title(a), send or ""], capture_output=True,
+    r = subprocess.run(["osascript", str(focus), tty, str(script), _title(a), send or "", a], capture_output=True,
                        text=True, check=False)
     out = r.stdout.strip().split(" ", 1)
+    if r.returncode == 0 and out[0] == "moved":  # (its tab changed under the script: nothing typed; a new window has the request)
+        r = subprocess.run(["osascript", str(focus), "", str(script), _title(a), "", a], capture_output=True, text=True,
+                           check=False)
+        out = r.stdout.strip().split(" ", 1)
     if r.returncode != 0 or len(out) < 2:  # e.g. the user did not allow the app to control Terminal
         subprocess.run(["open", "-a", "Terminal", str(script)], check=False)
         return {"opened": True, "reused": False, "command": cmd, "claude_code": exe, "agent": a}

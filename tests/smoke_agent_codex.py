@@ -137,6 +137,12 @@ try:
         osutil.WINDOWS, claudelink.platform.machine = real_win, real_machine
     assert claudelink.direct_command("/usr/bin/codex") == ["/usr/bin/codex"]
     print("Windows: npm's launchers run without cmd.exe (codex.exe; node and Claude Code's cli.js)")
+    # macOS: the request is typed into the agent's own tab, found by window id (a window's place changes when it is
+    # brought to the front: "window 2" was then another window, another agent or the user's shell), its kind checked
+    fs = claudelink.FOCUS_SCRIPT
+    assert "repeat with w in windows" not in fs and "set index of window id wid to 1" in fs and \
+        "do script theText in t" in fs and 'theAgent is "codex" and ps contains "codex"' in fs
+    print("macOS: a request goes to the agent's own Terminal tab (by window id, the agent's kind checked)")
 
     # 3. the chat box's command line and events
     from stagent import webapp
