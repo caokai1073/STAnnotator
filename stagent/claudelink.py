@@ -83,9 +83,12 @@ def _codex_of_extension():
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 INSTALL = {"claude": "Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a "
                      "terminal",
-           "codex": ("In PowerShell install Node.js: winget install OpenJS.NodeJS.LTS (or the Windows installer of the "
-                     "LTS version from nodejs.org); then in a new PowerShell window: npm install -g @openai/codex, and "
-                     "log in once: codex login (with your ChatGPT account)" if osutil.WINDOWS else
+           "codex": ("Open PowerShell from the Start menu (not as administrator, and not a terminal built into another "
+                     "app, which installs into that app's private folder). Install Node.js: winget install "
+                     "OpenJS.NodeJS.LTS (or the Windows installer of the LTS version from nodejs.org); then in a new "
+                     "PowerShell window: npm.cmd install -g @openai/codex, and log in once: codex.cmd login (with your "
+                     "ChatGPT account). (npm.cmd and codex.cmd: PowerShell's default policy blocks npm and codex)"
+                     if osutil.WINDOWS else
                      "Install it in Terminal (brew install --cask codex, or npm install -g @openai/codex with Node.js), "
                      "log in once (codex login, with your ChatGPT account)")}
 
@@ -245,7 +248,8 @@ def codex_args(ws):
             "-c", "mcp_servers.stagent.startup_timeout_sec=120",
             # (wait for it before the first turn: its start takes seconds on Windows, and a first turn without its
             # tools gave up "STAnnotator tools unavailable")
-            "-c", "mcp_servers.stagent.required=true"]
+            "-c", "mcp_servers.stagent.required=true",
+            "-c", "features.shell_tool=false"]  # (only stagent's tools: on Windows a shell call asks for an admin sandbox)
     if "'" not in str(ws):  # (a folder with ' could not be given in a Windows command line: Codex may then ask once)
         out += ["-c", f"projects.{toml_key(str(ws))}.trust_level='trusted'"]
     return out
@@ -281,6 +285,30 @@ def direct_exe(path):
     arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
     mine = [h for h in hits if f"win32-{arch}" in h or ("aarch64" in h) == (arch == "arm64")]
     return (mine or hits or [str(path)])[0]
+
+
+def npm_env(exe):
+    """The variables npm's launcher of Codex gives codex.exe (bin/codex.js), when exe is the codex.exe of an npm
+    package run directly: Codex then knows it was installed by npm (codex doctor, its update hint)."""
+    p = Path(str(exe or ""))
+    for d in p.parents:
+        if d.name == "codex" and d.parent.name == "@openai" and d.parent.parent.name == "node_modules":
+            try:
+                root = str(d.resolve())
+            except OSError:
+                root = str(d)
+            return {"CODEX_MANAGED_PACKAGE_ROOT": root, "CODEX_MANAGED_BY_NPM": "1"}
+    return {}
+
+
+def with_npm_env(env, exe):
+    """env for running exe: npm_env added (the other package managers' marks taken out, as codex.js does)."""
+    extra = npm_env(exe)
+    if not extra:
+        return env
+    env = {k: v for k, v in env.items() if k not in ("CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_BY_BUN",
+                                                       "CODEX_MANAGED_BY_PNPM", "CODEX_MANAGED_BY_VITE_PLUS")}
+    return {**env, **extra}
 
 
 def direct_command(path):
@@ -391,6 +419,8 @@ def _open_windows(ws, prompt, exe, send=None):
     script.write_text("\r\n".join(body) + "\r\n", encoding="utf-8")
     # the PATH of a new terminal: an agent (or Node.js for npm's codex.cmd) installed since the app started is found
     env = dict(os.environ, PATH=osutil.fresh_path())
+    if a == "codex" and exe:
+        env = with_npm_env(env, direct_exe(exe))
     p = subprocess.Popen(["cmd.exe", "/k", str(script)], cwd=str(ws), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
     rec.write_text(str(p.pid), encoding="utf-8")
     return {"opened": True, "reused": running, "continued": running, "console": True, "claude_code": exe, "agent": a}

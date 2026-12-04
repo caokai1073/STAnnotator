@@ -82,6 +82,7 @@ try:
     assert srv["env"]["STAGENT_HOME"] == str(config.HOME) and srv["env"]["STAGENT_VIA"] == "Codex"
     assert srv["default_tools_approval_mode"] == "approve" and srv["tool_timeout_sec"] >= 86400
     assert srv["required"] is True  # (the first turn waits for the server: on Windows it takes seconds to start)
+    assert any(t.get("features", {}).get("shell_tool") is False for t in cfg.values())  # (no shell: only stagent's tools)
     trust = [t for a, t in cfg.items() if a.startswith("projects.")]
     assert trust and trust[0]["projects"][str(ws)]["trust_level"] == "trusted", trust
     assert os.name == "nt" or (cmd.startswith(f'cd "{ws}" && codex ') and
@@ -123,9 +124,15 @@ try:
         assert claudelink.direct_exe(os.path.join(npmdir, "codex.cmd")) == os.path.join(vend, "codex.exe")
         assert claudelink.direct_command(os.path.join(npmdir, "codex.cmd")) == [os.path.join(vend, "codex.exe")]
         dc = claudelink.direct_command(os.path.join(npmdir, "claude.cmd"))
-        assert len(dc) == 2 and os.path.basename(dc[0]) == "node" and dc[1].replace(BS, "/").endswith(
+        assert len(dc) == 2 and os.path.splitext(os.path.basename(dc[0]))[0].lower() == "node" and dc[1].replace(BS, "/").endswith(
             "node_modules/@anthropic-ai/claude-code/cli.js"), dc
         assert claudelink.direct_command(r"C:\x\claude.exe") == [r"C:\x\claude.exe"]
+        # codex.exe run directly gets what npm's codex.js gives it (codex doctor: installed by npm)
+        ne = claudelink.with_npm_env({"PATH": "p", "CODEX_MANAGED_BY_PNPM": "1"}, os.path.join(vend, "codex.exe"))
+        assert ne["CODEX_MANAGED_BY_NPM"] == "1" and "CODEX_MANAGED_BY_PNPM" not in ne and ne["PATH"] == "p", ne
+        assert os.path.realpath(ne["CODEX_MANAGED_PACKAGE_ROOT"]) == os.path.realpath(
+            os.path.join(npmdir, "node_modules", "@openai", "codex")), ne
+        assert claudelink.with_npm_env({"PATH": "p"}, r"C:\x\claude.exe") == {"PATH": "p"}
     finally:
         osutil.WINDOWS, claudelink.platform.machine = real_win, real_machine
     assert claudelink.direct_command("/usr/bin/codex") == ["/usr/bin/codex"]
@@ -169,6 +176,15 @@ try:
                    json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "32,002 cells"}}),
                    json.dumps({"type": "turn.failed", "error": {"message": "quota"}}), "not json"]
     ev = events(codex_lines)
+    # an error in the system's code page (Chinese Windows: cp936), not UTF-8: read as such
+    import locale
+    from unittest import mock
+    gbk = "import sys; sys.stderr.buffer.write('找不到 codex'.encode('gbk')); sys.exit(1)"
+    async def run_gbk():
+        return [e async for e in webapp._agent_events([sys.executable, "-c", gbk])]
+    with mock.patch.object(locale, "getpreferredencoding", lambda *a: "cp936"):
+        end = [e for e in asyncio.run(run_gbk()) if e["kind"] == "end"][0]
+    assert end["stderr"] == "找不到 codex" and end["returncode"] == 1, end
     kinds = [(e["kind"], e.get("id") or e.get("name") or e.get("text")) for e in ev if e["kind"] != "end"]
     assert kinds == [("thread", "T9"), ("tool", "session_summary"), ("text", "32,002 cells"), ("error", "quota")], kinds
     claude_lines = [json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__stagent__list_clusters"},

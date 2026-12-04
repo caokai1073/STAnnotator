@@ -104,6 +104,29 @@ try:
         claudelink.osutil.child_names = real_kids
         os.environ.pop("STAGENT_DESKTOP", None)
     print("desktop app: the other agent's window closed: no longer waited for")
+    # Review: a review whose agent stopped before finishing is no longer shown as under way
+    s3 = Session(s.id)
+    advice.request(s3, "niches")
+    assert advice.status(s3, "niches")["preparing"]
+    st = advice.load(s3)
+    st["requests"][-1]["time"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - claudelink.AGENT_TASK_S - 5))
+    advice._save(s3, st)
+    v = advice.status(s3, "niches")
+    assert not v["preparing"] and v["stopped"], v
+    advice.request(s3, "niches")
+    claudelink.task_start(f"review:{s.id}:niches", "codex", "reviewing")
+    real_alive = claudelink.agent_alive
+    os.environ["STAGENT_DESKTOP"] = "1"
+    try:
+        claudelink.agent_alive = lambda a=None: True
+        assert advice.status(s3, "niches")["preparing"]
+        claudelink.agent_alive = lambda a=None: False  # (its window closed)
+        v = advice.status(s3, "niches")
+        assert not v["preparing"] and v["stopped"], v
+    finally:
+        claudelink.agent_alive = real_alive
+        os.environ.pop("STAGENT_DESKTOP", None)
+    print("Review: asked 30 minutes ago or its agent's window closed: shown as stopped, not under way")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

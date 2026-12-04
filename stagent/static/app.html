@@ -4297,6 +4297,7 @@ function renderScope(scope) {  // the Review panel for one part other than the a
   const s = sc.status, box = $("plitems"); box.textContent = "";
   const when = s.last_run ? s.last_run.time.slice(11, 16) : null;
   $("plnote").textContent = s.preparing ? `The agent is reviewing the ${sc.label.toLowerCase()}` + (s.n_drafts ? ` and checking its ${s.n_drafts} draft suggestion(s)` : "") + ". Only what holds up will be listed here."
+    : s.stopped ? "The agent stopped before finishing its review (its window was closed, or it was asked 30 minutes ago). Click Review to ask again."
     : sc.unavailable && !s.n_runs ? `Nothing to review yet: ${sc.unavailable}.`
     : when ? `Reviewed by the agent at ${when}: ${s.n_open} suggestion(s) kept after its own check` + (s.n_filtered ? `, ${s.n_filtered} dropped` : "") + "."
     : "Not reviewed yet: click Review and choose this part.";
@@ -4598,7 +4599,7 @@ async function openReviewChooser() {  // what the agent reviews: one part of the
   adv.scopes.forEach((x) => {
     const s = x.status, lab = document.createElement("label"); lab.className = "rvopt" + (x.unavailable ? " off" : "");
     const r = Object.assign(document.createElement("input"), { type: "radio", name: "rvScope", value: x.scope, disabled: !!x.unavailable, checked: x.scope === pick });
-    const st_ = s.preparing ? "the agent is reviewing it now" : s.last_run ? `reviewed ${s.last_run.time.slice(5, 16).replace("T", " ")} · ${s.n_open} open, ${s.n_filtered} dropped after checking` : "";
+    const st_ = s.preparing ? "the agent is reviewing it now" : s.stopped ? "the agent stopped before finishing: ask again" : s.last_run ? `reviewed ${s.last_run.time.slice(5, 16).replace("T", " ")} · ${s.n_open} open, ${s.n_filtered} dropped after checking` : "";
     lab.append(r, Object.assign(document.createElement("b"), { textContent: x.label }),
       Object.assign(document.createElement("span"), { className: "hint", textContent: x.unavailable ? `Not yet: ${x.unavailable}` : x.what }),
       Object.assign(document.createElement("span"), { className: "rvst", textContent: st_ }));

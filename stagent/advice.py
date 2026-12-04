@@ -32,7 +32,7 @@ Each item can carry one action the user takes in the viewer with one click:
 Advice is advice: nothing changes until the user clicks. A new set of advice replaces the open items; done and
 dismissed ones are kept. The report is Markdown Claude writes (write_report); the viewer shows it and saves it.
 """
-import hashlib, json, re, time
+import hashlib, json, os, re, time
 import numpy as np
 from . import constraints as cmod
 from .osutil import dump_json
@@ -313,6 +313,26 @@ def request(s, scope="annotation", version=None):
     _save(s, st)
 
 
+def _gave_up(s, scope, asked_at):
+    """A review asked at asked_at that will not come: asked longer ago than an agent task holds
+    (claudelink.AGENT_TASK_S), or (desktop app) the window of the agent asked was closed or its agent ended."""
+    from . import claudelink
+    try:
+        t = time.mktime(time.strptime(asked_at, "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError):
+        return False
+    if time.time() - t >= claudelink.AGENT_TASK_S:
+        return True
+    if os.environ.get("STAGENT_DESKTOP") == "1" and os.environ.get("STAGENT_REMOTE") != "1":
+        task = claudelink.tasks().get(f"review:{s.id}:{scope}")
+        if task and float(task.get("time") or 0) >= t - 5:  # (the agent of this request)
+            try:
+                return claudelink.agent_alive(task["agent"]) is False
+            except Exception:
+                return False
+    return False
+
+
 def status(s, scope="annotation", version=None):
     """A scope's review: whether it is current (annotation: for these labels), being prepared (asked, not finished),
     its drafts, open and filtered items, and its last run."""
@@ -322,8 +342,10 @@ def status(s, scope="annotation", version=None):
     mine = [x for x in st["items"] if scope_of(x) == scope]
     key = labels_key(s, version)
     last_req, last_run = (reqs[-1]["time"] if reqs else None), (runs[-1]["time"] if runs else None)
+    waiting = bool(last_req) and (last_run is None or last_run < last_req)
+    stopped = waiting and _gave_up(s, scope, last_req)  # (asked, but the agent stopped before it was done)
     return {"current": any(r["labels_key"] == key for r in runs),
-            "preparing": bool(last_req) and (last_run is None or last_run < last_req),
+            "preparing": waiting and not stopped, "stopped": stopped,
             "n_drafts": sum(x["status"] == "draft" for x in mine), "n_open": sum(x["status"] == "open" for x in mine),
             "n_filtered": sum(x["status"] == "filtered" for x in mine), "last_run": runs[-1] if runs else None,
             "asked_at": last_req, "n_runs": len(runs)}
