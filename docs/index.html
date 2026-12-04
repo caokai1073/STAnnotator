@@ -398,7 +398,8 @@ footer .counted { flex-basis: 100%; margin: 0; }
           </div>
           <p class="cta-alt">Intel Mac? <a href="#download" data-dmg-intel>Download the Intel version</a></p>
           <p class="agentneed"><b>To use the agent</b>, install <b>Claude Code</b> and log in with a Claude plan that
-            includes it (Pro or higher; the free plan does not). <a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">How to set it up, step by step →</a></p>
+            includes it (Pro or higher; the free plan does not), or install <b>Codex</b> and log in with your ChatGPT account.
+            Step by step: <a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">Claude Code →</a> <a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CODEX.md">Codex →</a></p>
         </div>
       </div>
       <p class="lede">STAnnotator takes spatial transcriptomics (Xenium, Atera, CosMx, MERSCOPE, Visium HD, Stereo-seq and more)
@@ -452,7 +453,7 @@ footer .counted { flex-basis: 100%; margin: 0; }
       <h2>From import to results, step by step</h2>
       <p class="intro">The real app in your browser, replaying a session with Claude on two Xenium sections, from importing
         them to exporting the results. Press play; pause at any step and the app is yours to click around. Click a
-        chapter to jump to it.</p>
+        chapter to jump to it. With Codex as the agent, every step is the same.</p>
       <figure class="video">
         <iframe src="tutorial/?embed" loading="lazy" title="STAnnotator interactive tutorial"
                 allow="fullscreen"></iframe>
@@ -865,9 +866,9 @@ footer .counted { flex-basis: 100%; margin: 0; }
         <p class="subnote">Illustrative numbers, computed with the formula above. Conflicts are also sorted by where they lie:
           at a region's border, in a cluster, or alone (often a tissue edge or a segmentation problem).</p>
         <h3 class="sub">How a request reaches the agent</h3>
-        <p class="subintro">The app runs an MCP server that offers about 100 of its functions to Claude as tools.</p>
+        <p class="subintro">The app runs an MCP server that offers about 100 of its functions to the agent (Claude Code or Codex) as tools.</p>
         <div class="diag">
-          <svg viewBox="0 0 960 270" role="img" aria-label="You, the app, Claude Code, the app's tools and your data, with requests going right and proposals coming back">
+          <svg viewBox="0 0 960 270" role="img" aria-label="You, the app, the agent (Claude Code or Codex), the app's tools and your data, with requests going right and proposals coming back">
             <defs>
               <marker id="ih3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="hd"/></marker>
             </defs>
@@ -881,9 +882,10 @@ footer .counted { flex-basis: 100%; margin: 0; }
             <text x="285" y="139" text-anchor="middle" class="ts">and annotation open</text>
 
             <rect x="420" y="60" width="170" height="96" rx="12" class="ba"/>
-            <text x="505" y="96" text-anchor="middle" class="tb ca">Claude Code</text>
-            <text x="505" y="120" text-anchor="middle" class="ts">your own account</text>
-            <text x="505" y="139" text-anchor="middle" class="ts">reads, looks, judges</text>
+            <text x="505" y="88" text-anchor="middle" class="tb ca">Claude Code</text>
+            <text x="505" y="106" text-anchor="middle" class="ts">or Codex</text>
+            <text x="505" y="126" text-anchor="middle" class="ts">your own account</text>
+            <text x="505" y="143" text-anchor="middle" class="ts">reads, looks, judges</text>
 
             <rect x="640" y="60" width="140" height="96" rx="12" class="bp"/>
             <text x="710" y="96" text-anchor="middle" class="tb">Tools</text>
@@ -996,7 +998,7 @@ footer .counted { flex-basis: 100%; margin: 0; }
             <dl>
               <dt>Data</dt><dd>Your computer, in a folder you choose</dd>
               <dt>Window</dt><dd>Your computer</dd>
-              <dt>Needs</dt><dd>A Mac with Apple silicon or a Windows 10 / 11 PC, 8 GB of memory or more; for the agent, Claude Code logged in once</dd>
+              <dt>Needs</dt><dd>A Mac with Apple silicon or a Windows 10 / 11 PC, 8 GB of memory or more; for the agent, Claude Code or Codex logged in once</dd>
             </dl>
           </div>
           <div class="mode">
@@ -1016,10 +1018,11 @@ footer .counted { flex-basis: 100%; margin: 0; }
             </dl>
           </div>
         </div>
-        <p class="privacy">The agent is your own <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, running with your own Claude account:
-          a Pro, Max, Ultra, Team, Enterprise or Console account (the free Claude plan does not include Claude Code).
-          STAnnotator never asks you to sign in. Without Claude Code, or offline, everything but the agent works.</p>
-        <p class="privacy">Besides what the agent reads into your conversation with Claude, nothing leaves your computer
+        <p class="privacy">The agent is your own <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, running with your own Claude account
+          (a Pro, Max, Ultra, Team, Enterprise or Console account; the free Claude plan does not include Claude Code), or your own
+          <a href="https://developers.openai.com/codex">Codex</a>, with your own ChatGPT account. The agent's reviews were developed and evaluated with Claude Code.
+          STAnnotator never asks you to sign in. Without an agent, or offline, everything but the agent works.</p>
+        <p class="privacy">Besides what the agent reads into your conversation with it, nothing leaves your computer
           unless you choose to send it: a bug report, and, while the app is being tested and only if you agree, a usage
           report every 3 days (your conversations with the agent, its tool calls, the analyses you ran without their
           results, and the app's log; never expression data, cell tables or images). The app also asks GitHub whether a newer version exists, and once a day it sends
@@ -1056,7 +1059,7 @@ footer .counted { flex-basis: 100%; margin: 0; }
               <i>Processor</i> line with Intel means Intel.</p>
             <ol>
               <li>Open the downloaded <code>.dmg</code> and drag STAnnotator to Applications.</li>
-              <li>Install <a href="https://code.claude.com/docs/en/setup">Claude Code</a> and log in once, so that <code>claude</code> works in Terminal (<a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">step by step</a>).</li>
+              <li>Install <a href="https://code.claude.com/docs/en/setup">Claude Code</a> and log in once, so that <code>claude</code> works in Terminal (<a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">step by step</a>); or <a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CODEX.md">Codex</a> (<code>codex</code>), and choose it beside <b>Agent</b>.</li>
               <li>Start STAnnotator and click <b>Import</b>. Data and annotations go to <code>~/stagent</code>.</li>
             </ol>
           </div>
@@ -1069,7 +1072,7 @@ footer .counted { flex-basis: 100%; margin: 0; }
             </a>
             <ol>
               <li>Run the downloaded installer (<code>.exe</code>). Choose where to install (any drive, no administrator rights needed) and where to keep the data.</li>
-              <li>Install <a href="https://code.claude.com/docs/en/setup">Claude Code</a> and log in once, so that <code>claude</code> works in PowerShell (<a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">step by step</a>).</li>
+              <li>Install <a href="https://code.claude.com/docs/en/setup">Claude Code</a> and log in once, so that <code>claude</code> works in PowerShell (<a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CLAUDE_CODE.md">step by step</a>); or <a href="https://github.com/caokai1073/STAnnotator/blob/main/docs/CODEX.md">Codex</a> (<code>codex</code>), and choose it beside <b>Agent</b>.</li>
               <li>Start STAnnotator from the Start menu and click <b>Import</b>.</li>
             </ol>
             <p class="note">Uninstalling keeps your data.</p>

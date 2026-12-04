@@ -392,12 +392,17 @@ text format and how the list is used are in [Annotation methods](#6-annotation-m
 
 ### Asking
 
-Claude runs in your own Claude Code, with your own Claude account; the app connects it and shows every change. Click
-**Agent** (the bar on the map): Terminal opens with Claude Code connected to the app and to the sample you are
-looking at. Install Claude Code and log in once beforehand. The box next to it chooses its model: **Fable**,
-**Opus**, **Sonnet** or **Haiku** (each the latest model of its family) or **Default** (Claude Code's own
-setting); Claude Code opened from then on uses it (in one already open, type `/model sonnet` and so on). The choice is
-kept on the computer Claude Code runs on; in the server viewer it sets the chat's model.
+The agent runs in your own Claude Code, with your own Claude account, or in your own Codex, with your own ChatGPT
+account (since 0.2.66); the app connects it and shows every change. Click **Agent** (the bar on the map): Terminal
+(on Windows, a console window) opens with the agent connected to the app and to the sample you are looking at.
+Install it and log in once beforehand ([Claude Code](CLAUDE_CODE.md), [Codex](CODEX.md)). The box next to **Agent**
+chooses the agent and, for Claude Code, its model: **Fable**, **Opus**, **Sonnet** or **Haiku** (each the latest
+model of its family) or **Default** (Claude Code's own setting); or **Codex**, which uses the model of your own Codex
+settings. The agent opened from then on uses it (in a Claude Code already open, type `/model sonnet` and so on). The
+choice is kept on the computer the agent runs on; in the server viewer it sets the chat's agent and model.
+
+In this guide "Claude" stands for the agent: with Codex everything works the same way. The agent's reviews were
+developed and evaluated with Claude Code.
 
 Claude loads what you are looking at (`use_viewer_session`), and when it starts a new annotation (for example with a
 revised marker list) the app switches to it by itself. Changes made by Claude show up within a few seconds. Examples:
@@ -410,8 +415,8 @@ revised marker list) the app switches to it by itself. Changes made by Claude sh
 
 Claude answers in the language you write in. **?** → **Agent** in the app lists what to ask and what comes back.
 
-The app has no chat box of its own: you talk to Claude in Claude Code. The web viewer on a shared server shows a chat
-box that uses the server's own logged-in Claude Code CLI (for the server owner's use).
+The app has no chat box of its own: you talk to the agent in its window. The web viewer on a shared server shows a chat
+box that uses the server's own logged-in Claude Code or Codex (the agent chosen there; for the server owner's use).
 
 ### Reviewing Claude's changes
 
@@ -942,7 +947,7 @@ Part of the Annotation and Spatial organization reviews.
   corrections, regions, analyses, review, reports), with example requests.
 - **Methods**: the algorithm of every analysis (data, registration, regions, annotation, embedding, niches, compare,
   signal, trajectory, review).
-- **About**: the build, the data folder, whether Claude Code was found and when Claude last used the tools, with a
+- **About**: the build, the data folder, whether Claude Code and Codex were found and when the agent last used the tools, with a
   button that copies these details. It also holds the settings below.
 
 **Updates** (desktop app). The app asks GitHub for a newer release when it starts and every hour while it stays
@@ -1319,7 +1324,7 @@ Something went wrong with the agent or the app: click the bug icon (top right, b
    dialog (any size).
 2. **What goes in the report** lists each part and lets you leave it out. The report adds, from the last 1 to 30 days
    (3 by default):
-   - your conversations with the agent (Claude Code's own records of them, images left out);
+   - your conversations with the agent (Claude Code's or Codex's own records of them, images and account ids left out);
    - every call of the app's tools by the agent (arguments, results, or errors with where in the code they happened);
    - the changes it proposed and what became of them;
    - the open annotation's history (versions, priors, corrections, analyses run; only the latest 10 versions) and its
@@ -1358,6 +1363,8 @@ sharing.
   `<data folder>/viewer.log`.
 - **Claude Code does not open**: it must be installed and logged in (`claude` works in Terminal). By hand:
   `cd ~/stagent/claude_workspace && claude --mcp-config stagent_mcp.json`.
+- **Codex does not open, or does not answer**: it must be installed and logged in (`codex` works in Terminal), and the
+  model in `~/.codex/config.toml` must be one your account can use ([Codex setup](CODEX.md)).
 - **Import says too few cells land on the H&E**: check the registration file, `--section`, and that the cell
   coordinates are in micrometers.
 

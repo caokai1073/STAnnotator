@@ -2,7 +2,8 @@
 
 STAnnotator's agent is **Claude Code**, Anthropic's command-line assistant, running on your own computer with your
 own Claude account. The app computes every result itself; Claude Code reads those results through the app's tools and
-proposes changes, which wait in the app until you accept them.
+proposes changes, which wait in the app until you accept them. (Since 0.2.66 the agent can also be Codex, with a
+ChatGPT account: see [CODEX.md](CODEX.md).)
 
 You need Claude Code for the agent features only:
 
@@ -138,7 +139,7 @@ There is nothing to configure: the app finds Claude Code and connects it to its 
 click **Agent review**; its proposal appears in the Refine window.
 
 The box next to **Agent** chooses the model (**Fable**, **Opus**, **Sonnet**, **Haiku**, or **Default**, Claude
-Code's own setting). In a window already open, type `/model sonnet` and so on.
+Code's own setting), or **Codex** instead of Claude Code. In a window already open, type `/model sonnet` and so on.
 
 ## 5. Common problems
 
