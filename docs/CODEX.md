@@ -37,6 +37,9 @@ when a new version is out).
 
 ### Windows
 
+Use **PowerShell opened from the Start menu**: not as administrator, and not a terminal built into another app (such
+an app's terminal installs Codex into the app's private folder, where STAnnotator cannot see it).
+
 1. Install **Node.js**, which brings the `npm` command (Homebrew's `brew` is for Macs only). In **PowerShell**:
 
    ```powershell
@@ -48,9 +51,12 @@ when a new version is out).
 2. Open a **new** PowerShell window and run:
 
    ```powershell
-   npm install -g @openai/codex
-   codex --version
+   npm.cmd install -g @openai/codex
+   codex.cmd --version
    ```
+
+   Type `npm.cmd` and `codex.cmd`, not `npm` and `codex`: PowerShell's default execution policy blocks the latter
+   ("running scripts is disabled on this system").
 
 See [OpenAI's Codex pages](https://developers.openai.com/codex) for other ways to install it on Windows.
 
@@ -72,6 +78,8 @@ In the terminal, run:
 ```bash
 codex login
 ```
+
+(On Windows, in PowerShell: `codex.cmd login`.)
 
 It opens your browser: sign in with your ChatGPT account (or use an API key), allow the access, and go back to the
 terminal. You stay logged in.
