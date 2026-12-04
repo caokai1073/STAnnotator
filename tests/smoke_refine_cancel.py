@@ -65,6 +65,20 @@ try:
         os.environ.pop("STAGENT_DESKTOP", None)
     assert r["agent"] == "claude" and closed == [["claude"]], (r, closed)
     print("Cancel ends only the agent asked (Claude Code), not the other one (Codex)")
+    # a clock that has not moved between the writes (Windows: ~15.6 ms steps): ask, propose, cancel, ask keep their order
+    import time as _t
+    from unittest import mock
+    with mock.patch.object(_t, "time", lambda: 2e9):
+        iterate.mark_asked(s2)
+        assert iterate.awaiting(s2)
+        iterate.propose(s2, "same tick", [])
+        assert not iterate.awaiting(s2)
+        iterate.mark_asked(s2)
+        iterate.cancel(s2)
+        assert not iterate.awaiting(s2)
+        iterate.mark_asked(s2)
+        assert iterate.awaiting(s2) and not iterate._cancelled(iterate.current(s2)[1])
+    print("the same clock tick: the ask, proposal and cancel keep their order")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

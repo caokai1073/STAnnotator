@@ -405,7 +405,7 @@ def mark_asked(s, agent=None):
     rd["asked"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     if agent:
         rd["asked_agent"] = agent
-    rd["asked_t"] = time.time()
+    rd["asked_t"] = _stamp(rd)
     rd.setdefault("first_asked_t", rd["asked_t"])  # (the agent looks at the image once a round, not at every reply)
     if rd.get("decision") == "dismissed":
         rd["decision"], rd["accepted"] = None, []
@@ -422,9 +422,16 @@ def cancel(s):
     """The user cancelled the agent's review of the current round (the app ends the agent too): the round no longer
     waits, and a proposal the agent still sends is refused until the round is asked again."""
     st, rd = current(s)
-    rd["cancelled_t"] = time.time()
+    rd["cancelled_t"] = _stamp(rd)
     save(s, st)
     return rd
+
+
+def _stamp(rd):
+    """Now, for a round's ask / cancel / proposal: later than the round's stamps so far, so their order holds even when
+    the clock has not moved (Windows: about 15.6 ms steps), e.g. a proposal right after the ask."""
+    last = max([float(rd.get(k) or 0) for k in ("asked_t", "cancelled_t")] + [float((rd.get("proposal") or {}).get("t") or 0)])
+    return max(time.time(), last + 1e-3)
 
 
 def awaiting(s):
@@ -593,7 +600,7 @@ def propose(s, summary, edits, organ=None, questions=None, findings=None, looked
     rd["proposal"] = {"summary": str(summary or "")[:6000], "edits": clean, "questions": list(questions or [])[:10],
                       "findings": found,
                       "organ": organ, "check": problems, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                      "t": time.time(), "looked_at_image": looked_at_image}
+                      "t": _stamp(rd), "looked_at_image": looked_at_image}
     if organ and not st.get("organ"):
         st["organ"] = organ
     text_q = "".join(f"\n? {q}" for q in rd["proposal"]["questions"])
