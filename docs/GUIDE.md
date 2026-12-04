@@ -635,8 +635,9 @@ Histograms show where each threshold cuts and the dialog counts what goes; empty
    tissue image it looks at the image each round before proposing, and the window says so when it did not).
    While a round is summed up, the agent reviews it, or the sample is annotated again after **Accept**, a window in
    the middle of the screen says so and keeps the rest of the app from being used (changing regions or priors
-   meanwhile would change the annotation under the round); a message says when it is done. After 10 minutes without
-   a proposal it offers **Stop waiting**; the annotation can be stopped from it.
+   meanwhile would change the annotation under the round); a message says when it is done. **Cancel** in it, at any
+   time, stops the agent that reviews the round (only that one, when Claude Code and Codex are both open); a proposal
+   it still sends is not taken, and **Agent review** asks again. The annotation can be stopped from it too.
    **All slices together** (a project) stays outside it.
    - **Leave out spillover** (marker genes, on by default): in imaging data a cell's outline also catches
      transcripts of its neighbors; on, a gene counts as detected in a cell only where its count is above a tenth of
