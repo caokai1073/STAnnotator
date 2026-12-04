@@ -161,6 +161,7 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
                 "note": f"one sub-cluster at resolution {resolution}: the type looks uniform here; a higher "
                         "resolution may still split it"}
     det = (s.counts[rows] > 0).astype(np.float32).tocsr()
+    lev = _Levels(s, types, members, rows)
     depth = s.cells.depth_um.to_numpy()[rows]
     reg = r["region"][rows]
     xy = _xy(s)[rows]
@@ -173,17 +174,106 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
         a = np.asarray(det[m].mean(0)).ravel()
         b = np.asarray(det[~m].mean(0)).ravel()
         sc = (a - b) * np.log2((a + 0.02) / (b + 0.02))
-        genes = [{"gene": s.panel[i], "in": round(float(a[i]), 2), "rest": round(float(b[i]), 2)}
-                 for i in np.argsort(-sc)[:6] if a[i] > b[i]]
+        top = [i for i in np.argsort(-sc)[:6] if a[i] > b[i]]
+        genes = [{"gene": s.panel[i], "in": round(float(a[i]), 2), "rest": round(float(b[i]), 2)} | lev.gene(i, m)
+                 for i in top]
         coherence = float((sub[nn[m]] == c).mean() / max(m.mean(), 1e-6))
         out.append({"subcluster": f"{cell_type} /{int(c)}", "n_cells": int(m.sum()), "share": round(float(m.mean()), 3),
-                    "top_genes": genes,
+                    "top_genes": genes, **lev.verdict(genes, m),
                     "depth_um_median": None if np.isnan(depth[m]).all() else round(float(np.nanmedian(depth[m])), 1),
                     "regions": pd.Series(reg[m]).value_counts(normalize=True).head(3).round(2).to_dict(),
                     "spatial_clustering": round(coherence, 2)})
     return {"cell_type": cell_type, "n_cells": int(mask.sum()), "subclusters": out,
             "note": "spatial_clustering = how much more often a sub-cluster's cells neighbor each other (among this "
-                    "type's cells) than chance (1 = mixed, >1.5 = sits apart: a candidate subtype)"}
+                    "type's cells) than chance (1 = mixed, >1.5 = sits apart: a candidate subtype). Each top gene's "
+                    "counts = its mean count per cell in the sub-cluster, source = the other type of this annotation "
+                    "with the most counts of it and its mean count there. below_source: the sub-cluster's genes of other "
+                    "types are detected but at a fraction of those types' counts while it keeps this type's own genes: "
+                    "not a hidden type (transcripts of neighboring cells, or a state of this type); a type missing from "
+                    "the annotation has no source, so its genes are not compared"}
+
+
+class _Levels:
+    """Counts of a gene in a sub-cluster against the type of the annotation that has most of it (its source), and
+    whether the sub-cluster keeps the genes of its own type: the test of a hidden type against transcripts spilled
+    over from neighboring cells (detected often, but at a fraction of the source's counts)."""
+    MIN_SOURCE = 50      # cells of a type to count as a source
+    LOW = 0.35           # counts at most this share of the source's: below its level
+    KEEPS = 0.6          # own genes at least this share of the whole type's counts: the sub-cluster keeps them
+
+    NEAR_UM = 12         # a source cell this close: a neighbor whose transcripts can spill over
+    ENRICH = 1.5         # sub-cluster cells with a source neighbor at least this many times as often as the rest
+
+    def __init__(self, s, types, members, rows):
+        self.X = s.counts.tocsc()
+        self.xy = _xy(s)
+        self.types = types.astype(str)
+        self._tree = {}
+        self.rows = rows
+        names, code = np.unique(types.astype(str), return_inverse=True)
+        self.names, self.code = names, code
+        self.n = np.bincount(code, minlength=len(names)).astype(float)
+        self.own = np.isin(names, list(members))
+        self.ok = (self.n >= self.MIN_SOURCE) & ~self.own
+        self.panel = list(s.panel)
+        self._mean = {}
+        # the type's own genes: most counts in its cells against all other cells (top 5 of those detected in >= 30%)
+        inside = np.isin(types, list(members))
+        tot_in = np.asarray(s.counts[inside].mean(0)).ravel()
+        tot_out = np.asarray(s.counts[~inside].mean(0)).ravel()
+        frac = np.asarray((s.counts[inside] > 0).mean(0)).ravel()
+        score = np.where(frac >= 0.3, np.log2((tot_in + 0.05) / (tot_out + 0.05)), -np.inf)
+        self.own_genes = [i for i in np.argsort(-score)[:5] if np.isfinite(score[i])]
+        self.own_level = tot_in
+
+    def mean_by_type(self, i):
+        if i not in self._mean:
+            col = self.X[:, i].toarray().ravel()
+            self._mean[i] = np.bincount(self.code, weights=col, minlength=len(self.names)) / np.maximum(self.n, 1)
+        return self._mean[i]
+
+    def gene(self, i, m):
+        lv = float(self.X[self.rows[m], i].mean())
+        by = np.where(self.ok, self.mean_by_type(i), -1)
+        j = int(np.argmax(by))
+        if by[j] <= 0:
+            return {"counts": round(lv, 1)}
+        return {"counts": round(lv, 1), "source": str(self.names[j]), "source_counts": round(float(by[j]), 1)}
+
+    def near(self, source, cells):
+        """Share of cells with a cell of type source within NEAR_UM."""
+        if source not in self._tree:
+            self._tree[source] = cKDTree(self.xy[self.types == source])
+        d, _ = self._tree[source].query(self.xy[cells], k=1, distance_upper_bound=self.NEAR_UM)
+        return float(np.isfinite(d).mean())
+
+    def verdict(self, genes, m):
+        """below_source when the sub-cluster's genes of other types are mostly far below their source type's counts
+        while it keeps its own type's genes (at least 2 of them at >= KEEPS of the type's counts): not hidden cells of
+        that source type, but transcripts of neighboring cells or a state of this type. Reports own_genes and, per
+        source, the share of cells with a source cell within NEAR_UM (sub-cluster vs rest of the type): spillover
+        when the sub-cluster sits next to its source more often."""
+        foreign = [g for g in genes if g.get("source_counts") and g["source_counts"] > g["counts"]]
+        low = [g for g in foreign if g["counts"] <= self.LOW * g["source_counts"]]
+        if not self.own_genes or not foreign:
+            return {}
+        keep = [float(self.X[self.rows[m], i].mean()) / max(float(self.own_level[i]), 1e-9) for i in self.own_genes]
+        out = {"own_genes": ", ".join(f"{self.panel[i]} {round(k, 2)}" for i, k in zip(self.own_genes, keep))}
+        if not low:
+            return out
+        inside, rest = self.rows[m], self.rows[~m]
+        nb = {src: (self.near(src, inside), self.near(src, rest)) for src in dict.fromkeys(g["source"] for g in low)}
+        out["source_neighbors"] = ", ".join(f"{k} {a:.2f} vs {b:.2f}" for k, (a, b) in nb.items())
+        kept = sum(k >= self.KEEPS for k in keep) >= 2
+        if kept and len(low) >= max(1, (2 * len(foreign) + 2) // 3):
+            near = [k for k, (a, b) in nb.items() if a >= self.ENRICH * max(b, 0.02)]
+            out["below_source"] = (
+                f"{', '.join(g['gene'] for g in low)} at "
+                f"{', '.join(str(round(g['counts'] / g['source_counts'], 2)) for g in low)} of the counts of "
+                f"{', '.join(dict.fromkeys(g['source'] for g in low))}, while it keeps this type's own genes: not hidden "
+                + ("cells of those types but their transcripts (it sits next to " + ", ".join(near) + " more often than "
+                   "the rest of the type)" if near else "cells of those types (their transcripts or a state of this type)"))
+        return out
 
 
 # ---------------- spatial organization ----------------

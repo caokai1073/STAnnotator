@@ -2367,7 +2367,12 @@ def type_confusion(top: int = 15) -> str:
 def type_structure(cell_type: Optional[str] = None, resolution: float = 0.5) -> str:
     """Sub-clusters of one cell type (or a group of the marker list: all its types' cells) with the genes that set
     each apart, their distance to the epithelium, regions and spatial clustering: shows a type that should be split
-    (distinct subtypes, or another type mislabelled, e.g. PDGFRA+ C7+ fibroblasts inside 'smooth muscle')."""
+    (distinct subtypes, or another type mislabelled, e.g. PDGFRA+ C7+ fibroblasts inside 'smooth muscle').
+    Each top gene also has its mean count in the sub-cluster and in its source (the other type with the most of it).
+    A sub-cluster with below_source is not hidden cells of those source types: their genes are detected but at a
+    fraction of the source's counts while it keeps this type's own genes (transcripts of neighboring cells, or a
+    state of this type). Do not report such a sub-cluster as a hidden or mislabelled type; a detection share alone
+    (e.g. MZB1 in 69%) is no evidence when the counts are a quarter of the source's."""
     from . import insights
     s = _s()
     if not cell_type:
