@@ -34,7 +34,7 @@ NOTE = ("Co-expression of a ligand and its receptor in neighboring cells suggest
         "neighbors picked up by segmentation (spillover) can make a cell look like it expresses a ligand or receptor.")
 _graphs: dict = {}
 _graphs_lock = __import__("threading").Lock()
-__import__("stagent.jobs", fromlist=["cache"]).cache(_graphs, _graphs_lock)  # (what a stopped run added: dropped)
+__import__(__package__ + ".jobs", fromlist=["cache"]).cache(_graphs, _graphs_lock)  # (what a stopped run added: dropped)
 
 
 def species(genes):

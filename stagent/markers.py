@@ -570,7 +570,8 @@ def gene_columns(tree, panel):
 
 
 _RECENT, _RECENT_LOCK = {}, __import__("threading").Lock()  # the last few PCA and neighbor results by the content of their input (_recall)
-__import__("stagent.jobs", fromlist=["cache"]).cache(_RECENT, _RECENT_LOCK)  # (what a stopped run added: dropped)
+from . import jobs as _jobs  # (relative: an exported notebook carries its own copy)
+_jobs.cache(_RECENT, _RECENT_LOCK)  # (what a stopped run added: dropped)
 RECENT_KEEP = 3  # of each kind
 
 

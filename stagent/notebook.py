@@ -15,7 +15,7 @@ from . import config, embedding, niches, render
 # app modules carried into the notebook, in import order (relative imports resolve inside the notebook)
 # visium and stereoseq before importer, which imports them; rds (R files, read without R) for samples and references
 # imported from an .rds / .rda: importer converts it to an h5ad again, in converted/ next to the notebook
-CARRIED = ["osutil", "csrutil", "harmony", "timing", "vocab", "markers", "model", "constraints", "regions", "existing", "visium", "stereoseq", "rds", "importer", "scref",
+CARRIED = ["osutil", "csrutil", "jobs", "harmony", "timing", "vocab", "markers", "model", "constraints", "regions", "existing", "visium", "stereoseq", "rds", "importer", "scref",
            "trajectory", "protein"]
 # printed after a comparison with the original that a replay on one slice cannot match (computed on all slices)
 _JOINT_NOTE = (', "(computed on all slices of the project together: this slice alone gives other ones; '
@@ -24,6 +24,10 @@ CONFIG_STUB = '''"""Stand-in for the app's settings: only what the carried modul
 from pathlib import Path
 HOME = WORK = SAMPLES = SESSIONS = Path(".")
 RECORD_TIMINGS = False  # the app keeps how long its steps take; the notebook does not
+
+
+def release_memory():
+    """The app gives freed memory back to the system after a run; nothing to do in the notebook."""
 
 
 def read_settings():

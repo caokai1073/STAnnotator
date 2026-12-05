@@ -208,7 +208,8 @@ def _spatial_neighbors(xy, slices, k=K):
 
 
 _CACHE, _CACHE_LOCK = {}, __import__("threading").Lock()  # graphs of the last few cell sets ordered (trajectory.run), most recent last
-__import__("stagent.jobs", fromlist=["cache"]).cache(_CACHE, _CACHE_LOCK)  # (what a stopped run added: dropped)
+from . import jobs as _jobs  # (relative: an exported notebook carries its own copy)
+_jobs.cache(_CACHE, _CACHE_LOCK)  # (what a stopped run added: dropped)
 CACHE_SETS = 2
 
 
