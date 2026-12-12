@@ -187,7 +187,8 @@ def type_structure(s, cell_type, resolution=0.5, max_cells=30000, version=None):
             "note": "spatial_clustering = how much more often a sub-cluster's cells neighbor each other (among this "
                     "type's cells) than chance (1 = mixed, >1.5 = sits apart: a candidate subtype). Each top gene's "
                     "counts = its mean count per cell in the sub-cluster, source = the other type of this annotation "
-                    "with the most counts of it and its mean count there. below_source: the sub-cluster's genes of other "
+                    "with the most counts of it and its mean count there, given only when that type has more of it "
+                    "than this whole type (no source: a gene of this type itself). below_source: the sub-cluster's genes of other "
                     "types are detected but at a fraction of those types' counts while it keeps this type's own genes: "
                     "not a hidden type (transcripts of neighboring cells, or a state of this type); a type missing from "
                     "the annotation has no source, so its genes are not compared"}
@@ -236,8 +237,8 @@ class _Levels:
         lv = float(self.X[self.rows[m], i].mean())
         by = np.where(self.ok, self.mean_by_type(i), -1)
         j = int(np.argmax(by))
-        if by[j] <= 0:
-            return {"counts": round(lv, 1)}
+        if by[j] <= 0 or by[j] <= float(self.own_level[i]):  # (a gene of this type itself: no other type is its source,
+            return {"counts": round(lv, 1)}                  # e.g. a fibroblast's Tcf21 is not "from" plasma cells)
         return {"counts": round(lv, 1), "source": str(self.names[j]), "source_counts": round(float(by[j]), 1)}
 
     def near(self, source, cells):

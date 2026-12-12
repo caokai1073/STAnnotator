@@ -34,4 +34,13 @@ assert all(x["source"] == "Plasma cells" for x in g), g
 assert "below_source" in v, v
 g, v = verdict(hidden)
 assert "below_source" not in v, v
+# a gene of the type itself has no source, though another type (plasma cells, 1,000 cells) has some of it: a
+# fibroblast's own gene is not "from" plasma cells (Windows reviewer, 0.2.66: Tcf21 shown with source Plasma cells)
+X2 = X.copy()
+X2[n_fib:, 0] = rng.poisson(0.5, n_pla)                    # plasma cells with a little of FIB1
+s2 = SimpleNamespace(counts=sp.csr_matrix(X2), panel=panel, cells=s.cells)
+lev2 = insights._Levels(s2, types, ["Fibroblasts"], rows)
+m = np.isin(rows, spill)
+assert "source" not in lev2.gene(0, m), lev2.gene(0, m)
+assert lev2.gene(3, m)["source"] == "Plasma cells", lev2.gene(3, m)
 print("ok", v)
