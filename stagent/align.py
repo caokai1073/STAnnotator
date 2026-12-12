@@ -235,16 +235,16 @@ def _window_offsets(sl, kind, pxy, um_per_px, n_windows=30, window_um=300.0, max
     vals, cnt = np.unique(key, return_counts=True)
     dense = vals[cnt >= 0.4 * cnt.max()]
     pick = np.random.default_rng(0).choice(dense, min(n_windows, len(dense)), replace=False)
-    out = []
-    for k in pick:
+
+    def one(reader, k):
         cx, cy = (k // 100000 + 0.5) * tile, (k % 100000 + 0.5) * tile
         if cx - half < 0 or cy - half < 0 or cx + half > sl.W0 or cy + half > sl.H0:
-            continue
-        img = np.asarray(sl.read(cx - half, cy - half, cx + half, cy + half, W, W)).astype(np.float32)
+            return None
+        img = np.asarray(reader.read(cx - half, cy - half, cx + half, cy + half, W, W)).astype(np.float32)
         nuc = ndimage.gaussian_filter(insights._nuclei(img, kind), 2)
         m = (pxy[:, 0] > cx - half) & (pxy[:, 0] < cx + half) & (pxy[:, 1] > cy - half) & (pxy[:, 1] < cy + half)
         if m.sum() < 80:
-            continue
+            return None
         pts = np.zeros((W, W))
         u = ((pxy[m, 0] - (cx - half)) / (2 * half) * W).astype(int).clip(0, W - 1)
         v = ((pxy[m, 1] - (cy - half)) / (2 * half) * W).astype(int).clip(0, W - 1)
@@ -255,8 +255,9 @@ def _window_offsets(sl, kind, pxy, um_per_px, n_windows=30, window_um=300.0, max
         c0 = W // 2
         win = cc[c0 - R:c0 + R + 1, c0 - R:c0 + R + 1]
         dy, dx = np.unravel_index(np.argmax(win), win.shape)
-        out.append((cx, cy, float(dx - R), float(dy - R), float(win.max())))
-    return out
+        return (cx, cy, float(dx - R), float(dy - R), float(win.max()))
+    # the windows in several threads, each its own handle on the image (one handle reads one window at a time)
+    return [w for w in render.read_map(sl, one, pick) if w is not None]
 
 
 AUTO_METHOD = 2   # Align automatically's way of placing (in its alignment check): an earlier one may place differently

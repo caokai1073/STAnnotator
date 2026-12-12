@@ -37,6 +37,7 @@ GAIN = 0.85         # an offset counts when the correlation at zero is at most t
 OFF_UM = 5.0        # a window's cells are off their nuclei above this (a window's mean offset is ~1 um when fine)
 FIELD_FLOOR_UM = 2.0  # local shifts below this are left alone by the correction
 FIELD_SIGMA = 0.5     # the local field's Gaussian, in windows
+SCAN_THREADS = 8      # windows read and measured in this many threads at most (each its own handle on the image)
 COARSE_WINDOW_UM = 600.0  # the coarse pass: side of a window,
 COARSE_STEP_UM = 2        # the image read at this many um per pixel,
 COARSE_SEARCH_UM = 100    # largest offset looked for,
@@ -74,8 +75,13 @@ def xcorr(sl, kind, cx, cy, half, W, R, qx, qy):
     (cx, cy) (half: its half side in image pixels, read at W x W pixels) with the cell centroids qx, qy (image pixels)
     in it; the peak at (R + dy, R + dx) means the nuclei sit dx, dy steps from the cells (1 um when W is the side in
     um)."""
-    from .insights import _nuclei
     img = np.asarray(sl.read(cx - half, cy - half, cx + half, cy + half, W, W)).astype(np.float32)
+    return _xcorr_img(img, kind, cx, cy, half, W, R, qx, qy)
+
+
+def _xcorr_img(img, kind, cx, cy, half, W, R, qx, qy):
+    """xcorr() of the window's image img, already read (W x W)."""
+    from .insights import _nuclei
     nuc = ndimage.gaussian_filter(_nuclei(img, kind), 2)
     pts = np.zeros((W, W))
     u = ((qx - (cx - half)) / (2 * half) * W).astype(int).clip(0, W - 1)
@@ -234,13 +240,22 @@ def _scan(sl, kind, px, py, grid, say=None, keys=None, coarse=False):
     W, R = int((COARSE_WINDOW_UM if coarse else WINDOW_UM) / step), int((COARSE_SEARCH_UM if coarse else SEARCH_UM) / step)
     least = MIN_CELLS * (COARSE_WINDOW_UM / WINDOW_UM) ** 2 / 4 if coarse else MIN_CELLS
     half = tile / 2
-    out, todo = [], [(k, rows) for k, rows in groups.items() if len(rows) >= least and (keys is None or k in keys)]
-    for n, (k, rows) in enumerate(todo):
+    todo = []
+    for k, rows in groups.items():
+        if len(rows) < least or (keys is not None and k not in keys):
+            continue
         i, j = divmod(int(k), nx)
         cx, cy = x0 + (j + 0.5) * tile, y0 + (i + 0.5) * tile
         if cx - half < 0 or cy - half < 0 or cx + half > sl.W0 or cy + half > sl.H0:
             continue
-        win = xcorr(sl, kind, cx, cy, half, W, R, px[rows], py[rows])
+        todo.append((i, j, cx, cy, rows))
+    by_row = {}
+    for n, t in enumerate(todo):  # a row of windows: one read of the image (they share its compressed tiles)
+        by_row.setdefault(t[0], []).append(n)
+
+    def window(t, img):
+        i, j, cx, cy, rows = t
+        win = _xcorr_img(np.asarray(img).astype(np.float32), kind, cx, cy, half, W, R, px[rows], py[rows])
         dy, dx = np.unravel_index(np.argmax(win), win.shape)
         row = [i, j, round(cx, 1), round(cy, 1), int(dx - R) * step, int(dy - R) * step, round(float(win.max()), 3),
                len(rows), round(float(win[R, R]), 3)]
@@ -249,9 +264,20 @@ def _scan(sl, kind, px, py, grid, say=None, keys=None, coarse=False):
             far = np.hypot(xx - (dx - R), yy - (dy - R)) * step >= 10
             peaks = far & (win == ndimage.maximum_filter(win, size=5))   # other peaks, not the slope of the best one
             row.append(round(float(win[peaks].max() / max(win.max(), 1e-9)) if peaks.any() else 0.0, 3))
-        out.append(row)
-        if say and n % 50 == 0:
-            say(n / len(todo))
+        return row
+
+    def one_row(reader, ns):  # (each thread its own handle on the image: reads at once)
+        ts = [todo[n] for n in ns]
+        imgs = reader.read_row([(t[2] - half, t[3] - half, t[2] + half, t[3] + half) for t in ts], W, W)
+        return [(n, window(t, img)) for n, t, img in zip(ns, ts, imgs)]
+
+    done, out = 0, [None] * len(todo)
+    for got in render.read_map(sl, one_row, by_row.values(), threads=SCAN_THREADS):
+        for n, row in got:
+            out[n] = row
+        if say and done // 50 != (done + len(got)) // 50:
+            say(done / max(len(todo), 1))
+        done += len(got)
     return out
 
 
@@ -651,18 +677,19 @@ def _mid(sample_id, w2, q, progress=None):
                 if (g := (i + di) * nx + (j + dj)) in groups and 0 <= j + dj < nx]
         return np.concatenate(rows) if rows else np.zeros(0, int)
 
-    def read(i, j, pts):  # cx, cy, the shift (um), z, z at zero, on the edge
+    def read(i, j, pts, reader=sl):  # cx, cy, the shift (um), z, z at zero, on the edge
         cx, cy = x0 + j * tile, y0 + i * tile
         if len(pts) < MID_MIN_CELLS or cx - half < 0 or cy - half < 0 or cx + half > sl.W0 or cy + half > sl.H0:
             return None
-        return (cx, cy) + _prominence(xcorr(sl, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
+        return (cx, cy) + _prominence(xcorr(reader, w2["kind"], cx, cy, half, W, S, pts[:, 0], pts[:, 1]), S)
     corners = sorted({(int(i) + di, int(j) + dj) for i, j in a[noise, :2] for di in (0, 1) for dj in (0, 1)})
     say = progress or (lambda f, m: None)
     got = {}
-    for n, (i, j) in enumerate(corners):
+    # the windows in several threads, each its own handle on the image (one handle reads one window at a time)
+    reads = render.read_map(sl, lambda reader, ij: read(*ij, q[cells_at(*ij)], reader), corners)
+    for n, ((i, j), r) in enumerate(zip(corners, reads)):
         if n % 25 == 0:
             say(0.9 * n / len(corners), f"where nothing was read: larger windows, {n} of {len(corners)}")
-        r = read(i, j, q[cells_at(i, j)])
         if r is not None:
             got[(i, j)] = r                        # cx, cy, dx, dy, z, z0, edge
     if not got:

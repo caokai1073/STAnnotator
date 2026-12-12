@@ -1,6 +1,6 @@
 """Figures: region maps (PNG), H&E conflict crops and tissue overviews (JPEG, smaller for MCP clients). Each returns
 its path. Slide reads any box of a pyramidal H&E at a given output size (also used by the viewer's tiles)."""
-import contextlib, logging, math, re, threading
+import contextlib, copy, logging, math, os, re, threading
 from pathlib import Path
 import numpy as np, tifffile, zarr
 from PIL import Image
@@ -178,22 +178,57 @@ class Slide:
             self._range = (lo, hi)
         return self._range
 
-    def read(self, x0, y0, x1, y1, out_w, out_h, disp=None):
-        """Level-0 pixel box -> RGB image of (out_w, out_h), read from the coarsest adequate pyramid level (disp: see
-        _box)."""
+    def _where(self, x0, y0, x1, y1, out_w):
+        """Where read() takes a box from: the coarsest adequate pyramid level k, its downsampling, the box on it."""
         need = (x1 - x0) / out_w
         k = max(i for i, (w, _, _) in enumerate(self.levels) if i == 0 or self.W0 / w <= need * 1.001)
         w, h, _ = self.levels[k]
         ds = self.W0 / w
         a0, b0 = max(0, int(x0 / ds)), max(0, int(y0 / ds))
         a1, b1 = min(w, int(math.ceil(x1 / ds))), min(h, int(math.ceil(y1 / ds)))
+        return need, k, ds, (a0, b0, a1, b1)
+
+    def _placed(self, arr, need, ds, box, x0, y0, out_w, out_h):
+        """The level's pixels arr of box, scaled into an (out_w, out_h) canvas as read() gives it."""
+        a0, b0, a1, b1 = box
         canvas = Image.new("RGB", (out_w, out_h), self.fill)
-        if a1 <= a0 or b1 <= b0:
+        if arr is None:
             return canvas
-        img = Image.fromarray(self._box(k, a0, b0, a1, b1, disp))
         tw, th = max(1, round((a1 - a0) * ds / need)), max(1, round((b1 - b0) * ds / need))
-        canvas.paste(img.resize((tw, th), Image.BILINEAR), (round((a0 * ds - x0) / need), round((b0 * ds - y0) / need)))
+        canvas.paste(Image.fromarray(arr).resize((tw, th), Image.BILINEAR),
+                     (round((a0 * ds - x0) / need), round((b0 * ds - y0) / need)))
         return canvas
+
+    def read(self, x0, y0, x1, y1, out_w, out_h, disp=None):
+        """Level-0 pixel box -> RGB image of (out_w, out_h), read from the coarsest adequate pyramid level (disp: see
+        _box)."""
+        need, k, ds, (a0, b0, a1, b1) = self._where(x0, y0, x1, y1, out_w)
+        arr = self._box(k, a0, b0, a1, b1, disp) if a1 > a0 and b1 > b0 else None
+        return self._placed(arr, need, ds, (a0, b0, a1, b1), x0, y0, out_w, out_h)
+
+    def read_row(self, boxes, out_w, out_h, disp=None):
+        """read() of each box of a row of boxes of one size (windows side by side): the same images, from one read of
+        the pyramid level that covers them all (neighboring windows share the file's compressed tiles: read once)."""
+        where = [self._where(x0, y0, x1, y1, out_w) for x0, y0, x1, y1 in boxes]
+        ok = [wh for wh in where if wh[3][2] > wh[3][0] and wh[3][3] > wh[3][1]]
+        if not ok or len({wh[1] for wh in where}) > 1:  # (boxes of another size: one by one)
+            return [self.read(*b, out_w, out_h, disp) for b in boxes]
+        k = ok[0][1]
+        A0, B0 = min(wh[3][0] for wh in ok), min(wh[3][1] for wh in ok)
+        A1, B1 = max(wh[3][2] for wh in ok), max(wh[3][3] for wh in ok)
+        arr = self._box(k, A0, B0, A1, B1, disp)  # (elementwise from the stored values: a part of it is that part's _box)
+        out = []
+        for (x0, y0, _, _), (need, _, ds, (a0, b0, a1, b1)) in zip(boxes, where):
+            part = arr[b0 - B0:b1 - B0, a0 - A0:a1 - A0] if a1 > a0 and b1 > b0 else None
+            out.append(self._placed(part, need, ds, (a0, b0, a1, b1), x0, y0, out_w, out_h))
+        return out
+
+    def twin(self):
+        """The same image with a file handle of its own (and its lock): reads of this one and the original run at
+        once in two threads (one handle serves one read at a time). close() it after use."""
+        t = copy.copy(self)
+        t._z, t._stores, t._lock = {}, [], threading.Lock()
+        return t
 
 
 def read_warped(sl, T, x0, y0, x1, y1, out_w, out_h, disp=None):
@@ -227,8 +262,37 @@ class BlankSlide:
     def read(self, x0, y0, x1, y1, out_w, out_h, disp=None):
         return Image.new("RGB", (out_w, out_h), self.fill)
 
+    def read_row(self, boxes, out_w, out_h, disp=None):
+        return [self.read(*b, out_w, out_h, disp) for b in boxes]
+
     def stats(self):
         return {"rgb": True}
+
+
+READ_THREADS = 8  # parallel reads of one image (read_map) at most: each thread its own handle on it
+
+
+def read_map(sl, fn, items, threads=READ_THREADS):
+    """fn(reader, item) for each item, in up to `threads` threads that each read sl through a handle of their own
+    (sl.twin(): one handle serves one read at a time); yields the results in the items' order. An image without
+    twin() (no image) is read as it is."""
+    from concurrent.futures import ThreadPoolExecutor
+    items = list(items)
+    threads = max(1, min(threads, os.cpu_count() or 1, len(items)))
+    readers, mine = [], threading.local()
+
+    def run(item):
+        if not hasattr(mine, "sl"):
+            mine.sl = sl.twin() if hasattr(sl, "twin") else sl
+            readers.append(mine.sl)
+        return fn(mine.sl, item)
+    try:
+        with ThreadPoolExecutor(threads) as ex:
+            yield from ex.map(run, items)
+    finally:
+        for r in readers:
+            if r is not sl:
+                r.close()
 
 
 _slides = {}
