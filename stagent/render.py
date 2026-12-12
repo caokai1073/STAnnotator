@@ -270,7 +270,7 @@ class BlankSlide:
         return {"rgb": True}
 
 
-READ_THREADS = 8  # parallel reads of one image (read_map) at most: each thread its own handle on it
+READ_THREADS = 4  # parallel reads of one image (read_map) at most: each thread its own handle on it (and memory)
 
 
 def read_map(sl, fn, items, threads=READ_THREADS):

@@ -37,7 +37,9 @@ GAIN = 0.85         # an offset counts when the correlation at zero is at most t
 OFF_UM = 5.0        # a window's cells are off their nuclei above this (a window's mean offset is ~1 um when fine)
 FIELD_FLOOR_UM = 2.0  # local shifts below this are left alone by the correction
 FIELD_SIGMA = 0.5     # the local field's Gaussian, in windows
-SCAN_THREADS = 8      # windows read and measured in this many threads at most (each its own handle on the image)
+SCAN_THREADS = 4      # windows read and measured in this many threads at most (each its own handle on the image; 8 were
+                      # no faster on a large section and held ~100 MB more)
+SCAN_ROW_WINDOWS = 12  # windows of a row read at once (they share the image's compressed tiles)
 COARSE_WINDOW_UM = 600.0  # the coarse pass: side of a window,
 COARSE_STEP_UM = 2        # the image read at this many um per pixel,
 COARSE_SEARCH_UM = 100    # largest offset looked for,
@@ -250,8 +252,12 @@ def _scan(sl, kind, px, py, grid, say=None, keys=None, coarse=False):
             continue
         todo.append((i, j, cx, cy, rows))
     by_row = {}
-    for n, t in enumerate(todo):  # a row of windows: one read of the image (they share its compressed tiles)
-        by_row.setdefault(t[0], []).append(n)
+    for n, t in enumerate(todo):  # a row of windows: one read of the image (they share its compressed tiles), at most
+        row = by_row.setdefault(t[0], [[]])  # SCAN_ROW_WINDOWS side by side (a whole row of a large section read in
+        if len(row[-1]) >= SCAN_ROW_WINDOWS:  # each of the threads held some 70 MB at once)
+            row.append([])
+        row[-1].append(n)
+    by_row = {(i, k): ns for i, parts in by_row.items() for k, ns in enumerate(parts)}
 
     def window(t, img):
         i, j, cx, cy, rows = t
