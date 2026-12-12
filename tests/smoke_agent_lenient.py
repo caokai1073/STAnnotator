@@ -79,6 +79,30 @@ try:
     assert "'session_id' was ignored" in blocks[0].text, blocks[0].text
     assert structured is None or "'session_id' was ignored" in str(structured.get("result", "")), structured
     print("an unknown argument (color_by, tile): refused with the tool's own arguments; added to a tool without any: ignored")
+    # usage report 0.2.66 (de5c52f7): agents name the open annotation on every call; markers_text for text; by="cell_type"
+    out, err = call("type_confusion", {"session_id": s.id})
+    assert err is None, err
+    out, err = call("type_confusion", {"session_id": "another_annotation"})
+    assert err and "works on the open annotation" in err and "resume_session" in err, err
+    out, err = call("check_marker_list", {"markers_text": s.scheme["text"]})
+    assert err is None, err
+    big = __import__("collections").Counter(s.labels()).most_common(1)[0][0]
+    out, err = call("de_genes", {"by": "cell_type", "group": big, "top": 5})
+    assert err is None, err
+    print("session_id of the open annotation ignored (another one: told to switch); markers_text read as text; "
+          "by='cell_type' as 'cell type'")
+    # rename_type with the renamed type's markers: both applied (the markers were dropped before)
+    g = s.panel[:2]
+    text, problems = iterate.apply_edits(s.scheme["text"], [{"kind": "rename_type", "type": t, "new_name": "Renamed X",
+                                                            "markers": f"{g[0]}+ {g[1]}+"}], s.panel)
+    line = next(l for l in text.splitlines() if l.strip().startswith("Renamed X:"))
+    assert f"{g[0]}+" in line and f"{g[1]}+" in line and len(line.split(":", 1)[1].split()) == 2, line
+    print("rename_type with markers: the new name and its markers")
+    # a finding written as {"rule", "finding"} only
+    rec3 = iterate.propose(s, "z", [], findings=[{"rule": "SI-01", "finding": "Epithelial cells lie in the mucosa. No conflict."}])
+    f0 = rec3["findings"][0]
+    assert f0["cells"].startswith("Epithelial cells lie") and f0["evidence"].startswith("Epithelial"), f0
+    print("a finding given as rule + finding: taken (its text as cells and evidence)")
     print("ok")
 finally:
     shutil.rmtree(home, ignore_errors=True)

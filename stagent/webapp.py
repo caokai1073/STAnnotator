@@ -1012,7 +1012,7 @@ def _preload_shown(sid, switched=True):
         try:
             with _cell_tables.lock:
                 tables = list(_cell_tables.values())
-            held = [x for c in tables for x in getattr(c, "sessions", ())] + list(review_app._sessions.values())
+            held = [x for c in tables for x in getattr(c, "sessions", ())] + [x for _, x in review_app.held()]
             if switched and any(getattr(x, "id", None) != sid and getattr(x, "_counts", None) is not None for x in held):
                 jobs.release_when_idle()  # (_slim_caches: every annotation but the one shown lets its counts go)
             s = review_app._session(sid)
@@ -1619,7 +1619,7 @@ def _reload_sample(sample_id):
     """Drop cached sessions and views of a sample whose cell positions changed (view() and _session() also notice
     it by themselves, from the file's modification time)."""
     view(sample_id)
-    for sid in [k for k, x in review_app._sessions.items() if x.sample_id == sample_id]:
+    for sid in [k for k, x in review_app.held() if x.sample_id == sample_id]:
         review_app._sessions.pop(sid, None)
     if mcp_server._active.get("session") is not None and mcp_server._active["session"].sample_id == sample_id:
         mcp_server._active["session"] = Session(mcp_server._active["session"].id)
@@ -2307,7 +2307,7 @@ def _slim_caches():
     keep = claudelink.viewer_state().get("session")
     with _cell_tables.lock:
         tables = list(_cell_tables.values())
-    held = [s for c in tables for s in getattr(c, "sessions", ())] + list(review_app._sessions.values())
+    held = [s for c in tables for s in getattr(c, "sessions", ())] + [x for _, x in review_app.held()]
     for c in tables:
         if hasattr(c, "slim"):
             c.slim()
@@ -3623,7 +3623,7 @@ async def api_refresh(req: Request):
         if img:
             render.unload(img)
         _drop_view(sample)
-        for sid in [k for k, x in review_app._sessions.items() if x.sample_id == sample]:
+        for sid in [k for k, x in review_app.held() if x.sample_id == sample]:
             review_app._sessions.pop(sid, None)
         if mcp_server._active.get("session") is not None and mcp_server._active["session"].sample_id == sample:
             mcp_server._active["session"] = Session(mcp_server._active["session"].id)

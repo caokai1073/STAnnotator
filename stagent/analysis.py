@@ -263,7 +263,16 @@ def cells(session=None, version=None, pid=None, selection=None, get_session=None
     return out
 
 
+def _grouping(c, by):
+    """The grouping by names, as agents also write it: "cell_type" or "Cell Type" for "cell type"."""
+    if by in c.labels.columns or not isinstance(by, str):
+        return by
+    norm = lambda x: " ".join(str(x).replace("_", " ").lower().split())
+    return next((col for col in c.labels.columns if norm(col) == norm(by)), by)
+
+
 def _column(c, by):
+    by = _grouping(c, by)
     if by not in c.labels.columns:
         m = c.missing.get(by) or []
         why = (f" ({m[0]})" if m and m[0].startswith("not from one run") else f" (missing in {', '.join(m)})") if m else ""

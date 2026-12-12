@@ -282,7 +282,7 @@ def apply_edits(text, edits, panel=None):
     """The marker list text with the edits applied in order; each edit {"kind", "type", ...}:
     add_marker / remove_marker {type, marker ("GENE+", "GENE-" or "A|B+")}; set_markers {type, markers};
     add_type {type, parent (None: top level), markers}; remove_type {type} (its subtypes too);
-    rename_type {type, new_name}; move_type {type, parent}. Returns (text, problems of the result)."""
+    rename_type {type, new_name, markers (optional: its new markers)}; move_type {type, parent}. Returns (text, problems of the result)."""
     import copy
     tree = copy.deepcopy(markers.parse(text, None)["tree"])
     for e in edits:
@@ -310,7 +310,10 @@ def apply_edits(text, edits, panel=None):
             lst = _parent_list(tree, t)
             lst[:] = [n for n in lst if n["name"] != t]
         elif k == "rename_type":
-            _node(tree, t)["name"] = e["new_name"]
+            nd = _node(tree, t)
+            nd["name"] = e["new_name"]
+            if str(e.get("markers") or "").strip():  # (agents give the renamed type its markers in the same edit)
+                nd["markers"] = _tokens(e["markers"])
         elif k == "move_type":
             lst = _parent_list(tree, t)
             nd = next(n for n in lst if n["name"] == t)
@@ -534,8 +537,11 @@ def _findings(found):
     """The agent's findings against the priors, cleaned: {key, cells, where, rule, judgement, evidence}."""
     out = []
     for i, f in enumerate(found or []):
-        if isinstance(f, dict) and not str(f.get("cells") or "").strip() and (f.get("type") or f.get("title")):
-            f = {**f, "cells": f.get("type") or f.get("title")}  # (the type, or the finding's title, as its cells)
+        if isinstance(f, dict) and not str(f.get("cells") or "").strip() and (f.get("type") or f.get("title") or f.get("finding")):
+            # (the type, the finding's title, or the start of the finding itself, as its cells)
+            f = {**f, "cells": f.get("type") or f.get("title") or " ".join(str(f["finding"]).split())[:120]}
+        if isinstance(f, dict) and f.get("finding") and not f.get("evidence"):
+            f = {**f, "evidence": f["finding"]}  # (some agents write the finding as "finding")
         if not isinstance(f, dict) or not str(f.get("cells") or "").strip():
             raise ValueError(f"prior finding {i + 1}: give at least the cells it is about (cells)")
         g = {k: " ".join(str(f.get(k) or "").split())[:600] for k in ("cells", "where", "rule", "evidence")}

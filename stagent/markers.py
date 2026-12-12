@@ -1024,7 +1024,8 @@ def prewarm_approx():
         Z = np.random.default_rng(0).standard_normal((3000, 20)).astype(np.float32)
         _nndescent(Z, 16)
     except Exception as e:  # the first real run compiles instead
-        print(f"approximate neighbors: could not compile ahead ({type(e).__name__}: {e})")
+        if "after shutdown" not in str(e):  # (the app quit while it compiled: nothing wrong)
+            print(f"approximate neighbors: could not compile ahead ({type(e).__name__}: {e})")
         return
     timing._warm.add("approx_compile")
     print(f"approximate neighbors: compiled ahead in {time.perf_counter() - t:.1f} s")
@@ -1145,6 +1146,8 @@ def _spawn_safe(env=True):
     (frozen; its entry is guarded), the stagent command (guarded), Jupyter and the interactive prompt (no script),
     and a script that says so with STAGENT_LEIDEN_PARALLEL=1."""
     import os, sys
+    if __name__.split(".")[0] not in ("stagent", "celltypeagent"):
+        return False  # (carried into an exported notebook as sa.markers: a worker process cannot import that package)
     if env and os.environ.get("STAGENT_LEIDEN_PARALLEL") == "1":
         return True
     if getattr(sys, "frozen", False):

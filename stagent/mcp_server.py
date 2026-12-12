@@ -228,6 +228,9 @@ _image_looked: dict = {}  # annotation id -> when the agent last looked at its i
 _image_nudged: set = set()  # (annotation, round) whose proposal was sent back once for not looking
 
 
+ARG_ALIASES = {"markers_text": "text"}  # an argument agents write for another tool's: read as this one where it fits
+
+
 def _log_calls(manager):
     """Every tool call goes to agent_calls.jsonl (report.py), so a problem report shows what the agent did."""
     import time
@@ -243,6 +246,20 @@ def _log_calls(manager):
         ps = inspect.signature(tool.fn).parameters
         if any(p.kind == p.VAR_KEYWORD for p in ps.values()):
             return
+        for wrong, right in ARG_ALIASES.items():  # (names agents take from other tools: start_session's markers_text)
+            if wrong in arguments and wrong not in ps and right in ps and right not in arguments:
+                arguments[right] = arguments.pop(wrong)
+        sid = arguments.get("session_id")
+        if "session_id" not in ps and isinstance(sid, str) and ps:
+            # agents name the annotation on every call; a tool works on the open one: fine when it is that one
+            s = _active.get("session")
+            if s is not None and sid.strip() == s.id:
+                arguments.pop("session_id")
+            else:
+                from mcp.server.fastmcp.exceptions import ToolError
+                raise ToolError(f"{name} works on the open annotation ({s.id if s is not None else 'none open'}), not "
+                                f"{sid!r}: call resume_session({sid!r}) (or use_viewer_session for the page's) first, "
+                                "then call it without session_id")
         extra = [k for k in arguments if k not in ps]
         if not ps:  # a tool without arguments runs (not a failure in the agent's window), and says what it left out
             return extra or None
@@ -1499,7 +1516,7 @@ def propose_refinement(summary: str, edits: list[dict], questions: Optional[list
     annotates again with them). summary: what you found and what you propose, in a few lines, in the user's
     language. edits: edits of the marker list, each {"kind", "type", ..., "reason", "evidence"}; kinds: add_marker /
     remove_marker {type, marker: "GENE+", "GENE-" or "A|B+"}, set_markers {type, markers: "A+ B+ C-"}, add_type
-    {type, parent (null: top level), markers}, remove_type {type}, rename_type {type, new_name}, move_type {type,
+    {type, parent (null: top level), markers}, remove_type {type}, rename_type {type, new_name, markers (optional: its new markers)}, move_type {type,
     parent}. Only genes of the panel; reason: why; evidence: the numbers or figure that show it; problem: a short
     title of the problem the edit fixes, in the user's language, the same text for all the edits of one problem
     (e.g. "B cells hidden under Ionocytes and cDC1"): the window shows the edits problem by problem, with a tick box

@@ -5004,7 +5004,7 @@ function rfEditText(e) {
   const t = `<b>${rfEsc(e.type)}</b>`;
   return { add_marker: `add ${rfEsc(e.marker)} to ${t}`, remove_marker: `remove ${rfEsc(e.marker)} from ${t}`,
            set_markers: `markers of ${t}: ${rfEsc(e.markers)}`, add_type: `add the type ${t}${e.parent ? ` under ${rfEsc(e.parent)}` : " (top level)"}: ${rfEsc(e.markers)}`,
-           remove_type: `remove the type ${t}`, rename_type: `rename ${t} to <b>${rfEsc(e.new_name)}</b>`,
+           remove_type: `remove the type ${t}`, rename_type: `rename ${t} to <b>${rfEsc(e.new_name)}</b>` + (e.markers ? `, markers: ${rfEsc(e.markers)}` : ""),
            move_type: `move ${t} under ${e.parent ? rfEsc(e.parent) : "the top level"}` }[e.kind] || rfEsc(JSON.stringify(e));
 }
 function rfRender() {

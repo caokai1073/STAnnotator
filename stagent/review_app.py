@@ -58,16 +58,34 @@ class NoSession(FileNotFoundError):  # (as Session() raised before: callers catc
     """An annotation id that is not there (deleted, or "null" from a page with none open): a 404, not a server error."""
 
 
+_SESSIONS_LOCK = __import__("threading").RLock()  # (requests run in several threads: one may drop the annotation
+                                                    # another is about to return, as only MAX_OPEN stay open)
+
+
 def _session(sid) -> Session:
-    if sid not in _sessions and (not sid or "/" in str(sid) or ".." in str(sid)
-                                 or not (config.SESSIONS / str(sid) / "session.json").exists()):
+    with _SESSIONS_LOCK:
+        s = _sessions.get(sid)
+    if s is None and (not sid or "/" in str(sid) or ".." in str(sid)
+                      or not (config.SESSIONS / str(sid) / "session.json").exists()):
         raise NoSession(f"no annotation {sid}")
-    if sid not in _sessions or _sessions[sid].stale():
-        _sessions[sid] = Session(sid)
-    _sessions.move_to_end(sid)
-    if len(_sessions) > MAX_OPEN:
-        _forget_old()
-    return _sessions[sid]
+    fresh = s is None or s.stale()
+    if fresh:
+        s = Session(sid)  # (read outside the lock: another annotation's request need not wait for it)
+    with _SESSIONS_LOCK:
+        held = _sessions.get(sid)
+        if fresh and held is not None and held is not s and not held.stale():
+            s = held  # (another request read it meanwhile: one object per annotation)
+        _sessions[sid] = s
+        _sessions.move_to_end(sid)
+        if len(_sessions) > MAX_OPEN:
+            _forget_old()
+    return s
+
+
+def held():
+    """The annotations in memory now, as (id, annotation) pairs (a copy: safe while other requests open some)."""
+    with _SESSIONS_LOCK:
+        return list(_sessions.items())
 
 
 def _forget_old():

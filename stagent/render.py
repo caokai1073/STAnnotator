@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np, tifffile, zarr
 from PIL import Image
 import matplotlib
+logging.getLogger("fontTools").setLevel(logging.WARNING)  # (PDF and SVG figures subset their fonts: no line per table in the log)
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from . import config
