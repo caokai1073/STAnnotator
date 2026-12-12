@@ -84,6 +84,12 @@ try:
     assert err is None, err
     out, err = call("type_confusion", {"session_id": "another_annotation"})
     assert err and "works on the open annotation" in err and "resume_session" in err, err
+    out, err = call("qc_overview", {"session_id": "another_annotation"})  # (a tool without arguments about the annotation)
+    assert err and "works on the open annotation" in err, err
+    out, err = call("qc_overview", {"session_id": s.id})
+    assert err is None, err
+    blocks = out[0] if isinstance(out, tuple) else out
+    assert "was ignored" not in blocks[0].text, blocks[0].text
     out, err = call("check_marker_list", {"markers_text": s.scheme["text"]})
     assert err is None, err
     big = __import__("collections").Counter(s.labels()).most_common(1)[0][0]

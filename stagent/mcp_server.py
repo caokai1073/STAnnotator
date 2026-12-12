@@ -228,6 +228,8 @@ _image_looked: dict = {}  # annotation id -> when the agent last looked at its i
 _image_nudged: set = set()  # (annotation, round) whose proposal was sent back once for not looking
 
 
+NOT_ABOUT_ANNOTATION = {"list_samples", "list_sessions", "use_viewer_session"}  # tools without arguments that are not
+# about the open annotation (the others answer about it: a session_id of another one is refused, as by tools with arguments)
 ARG_ALIASES = {"markers_text": "text"}  # an argument agents write for another tool's: read as this one where it fits
 
 
@@ -250,7 +252,7 @@ def _log_calls(manager):
             if wrong in arguments and wrong not in ps and right in ps and right not in arguments:
                 arguments[right] = arguments.pop(wrong)
         sid = arguments.get("session_id")
-        if "session_id" not in ps and isinstance(sid, str) and ps:
+        if "session_id" not in ps and isinstance(sid, str) and (ps or name not in NOT_ABOUT_ANNOTATION):
             # agents name the annotation on every call; a tool works on the open one: fine when it is that one
             s = _active.get("session")
             if s is not None and sid.strip() == s.id:
@@ -278,8 +280,9 @@ def _log_calls(manager):
             if ignored:  # (e.g. use_viewer_session(session_id=X): the answer is about the annotation the page shows)
                 from mcp.types import TextContent
                 text = (f"Note: {name} takes no arguments; {', '.join(map(repr, ignored))} was ignored. This is its "
-                        "answer without them (where it is about an annotation: the one open in the page, its latest "
-                        "version), not about what you named: check it before acting on it.")
+                        "answer without them" + (" (the annotation open in the app's page, its latest version)"
+                                                 if name == "use_viewer_session" else "") +
+                        ", not about what you named: check it before acting on it.")
                 note = TextContent(type="text", text=text)
                 if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], (list, tuple)):
                     st = out[1]  # (the structured result too: some agents read it instead of the text)
