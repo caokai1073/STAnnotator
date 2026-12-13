@@ -9995,11 +9995,12 @@ function mapTopFit(force) {
   };
   const end0 = lineEnd();
   if (end0) col.style.width = `${end0}px`;
-  const fits = () => {
-    const a = acts.getBoundingClientRect(), i = img.getBoundingClientRect();
-    const oneLine = [...acts.children].filter((x) => !x.hidden && x.offsetParent).every((x, _, all) => Math.abs(x.offsetTop - all[0].offsetTop) < 4);
-    return oneLine && (img.hidden || Math.abs(a.top - i.top) < 2);
+  const oneLine = (box) => {  // its items side by side: they overlap vertically (items of different heights are centered)
+    const rs = [...box.children].filter((x) => !x.hidden && x.offsetWidth).map((x) => x.getBoundingClientRect());
+    return !rs.length || Math.max(...rs.map((r) => r.top)) < Math.min(...rs.map((r) => r.bottom)) - 2;
   };
+  const fits = () => oneLine(acts) && (img.hidden || (oneLine(img)
+    && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) < 2));
   // the image's box right after the agent's, its choice as long as makes the row end at the toolbar's end
   // (61 to 260 px; longer, the box goes to the right end)
   const sized = () => {
