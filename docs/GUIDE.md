@@ -524,8 +524,8 @@ The app's window, or the web viewer (`.venv/bin/stagent viewer`, then http://loc
     running);
   - at the bottom, **Reset analysis** and **Remove all samples**.
 - **On the map**: the **Color by** bar (with opacity, dot size, hide cells, hide H&E: struck through while hidden;
-  then **Undo** and **Refresh**), and a bar with **Agent** (Claude Code), **Review**, **Report** and **Manual** /
-  **Auto**.
+  then **Undo** and **Refresh**, as icons), and below it a bar with **Agent** (Claude Code), **Prior**, **Review** and
+  **Manual** / **Auto** (their icons only when the map is narrow), and beside it the **Image** box with **Adjust**.
 - **Panels on the map**: Regions at the top left, the cell type legend at the bottom left, the
   overview of the whole sample at the bottom right.
 
@@ -701,7 +701,7 @@ The methods themselves are described in [Annotation methods](#6-annotation-metho
   is remembered), the map alone across the window. A note says for 3 seconds how to come back. The map only pans and
   zooms then (a click shows no cell; drawing tools are put down). The button itself is almost invisible; click it
   again, or press **Esc** or **s**, to bring everything back as it was.
-- **Adjust** (beside the **Image** box, right of the agent's buttons): brightness and contrast of the image shown; a fluorescence image (DAPI, a protein
+- **Adjust** (the sliders icon beside the **Image** box, right of the agent's buttons): brightness and contrast of the image shown; a fluorescence image (DAPI, a protein
   / IF channel) also its display range (the raw values shown as black and white) and gamma. **Auto** goes back to the
   image's own range (its values from the 1st to the 99.7th percentile), **Reset** to all defaults. Each image and
   channel keeps its own settings in this browser; the project overview draws the images the same way.
@@ -797,6 +797,8 @@ asked (`remove_constraint`, a new version); **Undo** takes back the last one add
 Agent), it is available before any annotation, for the registration and the cell positions; the cells table and
 the notebook need an annotation.
 
+- **Annotation report** (Markdown): **Open report…** shows the report the agent writes (see [Report](#report)),
+  with the version it was written for; there the agent writes or updates it and **Save…** keeps it.
 - **Cells table** (CSV, one row per cell): `cell_id`, `region`, `cell_type`, `lineage`, `level_1`… (the full type
   path), `confidence`, `expression_label`, `marker_cluster`, `hand_labeled`, and when computed `niche`, `leiden`,
   `umap_1`, `umap_2`; then `x_um`, `y_um`.
@@ -1200,7 +1202,7 @@ Agent tool: `trajectory`.
 
 ### Report
 
-**Report** (the bar on the map) shows the annotation report the agent writes (**Ask Agent to write it**): sample,
+**Export** › **Open report…** shows the annotation report the agent writes (**Ask Agent to write it**): sample,
 method and inputs, composition, compartments, quality and open questions, from the tools' facts. **Save…** writes it
 as Markdown.
 
