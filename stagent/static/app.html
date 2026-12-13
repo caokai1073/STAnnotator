@@ -347,7 +347,8 @@ header .br { flex: 1 1 100%; height: 0; }
 #imgAdj { top: calc(var(--maptop, 44px) + 18px); left: 10px; width: 330px; z-index: 30; }  /* (over the panels below the toolbar while open) */
 #imgAdj .lh { display: flex; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; gap: 6px; }
 #imgAdj .iabody { padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-#imgAdj label { display: grid; grid-template-columns: 74px 1fr 64px; align-items: center; gap: 6px; color: var(--muted); }
+#imgAdj label { display: grid; grid-template-columns: 74px minmax(0, 1fr) 64px; align-items: center; gap: 6px; color: var(--muted); }
+#imgAdj input[type=range] { min-width: 0; }  /* (the sliders shrink with a narrower box; else the values stick out at its right) */
 #imgAdj input[type=number] { width: 64px; padding: 2px 4px; font-size: 12px; }
 #imgAdj label span { text-align: right; font-variant-numeric: tabular-nums; }
 #imgAdj .iabtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
@@ -1796,14 +1797,23 @@ function iaSave(redraw) {  // the panel's values for this sample and image; a ne
   if (redraw) { clearTimeout(IA.t); IA.t = setTimeout(reloadImageTiles, 350); }
 }
 function imgAdjPlace() {  // under the bars at the top of the map, its right edge at theirs (the toolbar's, the image box's),
-  // narrower (330 down to 250 px) to keep clear of the Regions panel at its left
+  // narrower (330 down to 250 px) to keep clear of the Regions panel at its left; no room beside it (a narrow map):
+  // under the panel when it fits there, else over it
   const box = $("imgAdj"), wrap = box.offsetParent; if (!wrap) return;
-  const x0 = wrap.getBoundingClientRect().left;
+  const w0 = wrap.getBoundingClientRect(), x0 = w0.left;
   const end = (!$("imgbox").hidden ? $("imgbox") : $("tools")).getBoundingClientRect().right - x0;
-  const rp = $("regpanel"), from = rp && !rp.hidden && rp.offsetWidth ? rp.getBoundingClientRect().right - x0 + 8 : 10;
-  const width = Math.round(Math.max(250, Math.min(330, end - from)));
-  box.style.width = `${width}px`;
-  box.style.left = `${Math.max(10, Math.round(end - width))}px`;
+  const rp = $("regpanel"), shown = rp && !rp.hidden && rp.offsetWidth, r = shown ? rp.getBoundingClientRect() : null;
+  const from = shown ? r.right - x0 + 8 : 10;
+  box.style.top = "";
+  if (end - from >= 250 || !shown) {
+    const width = Math.round(Math.max(250, Math.min(330, end - from)));
+    box.style.width = `${width}px`; box.style.left = `${Math.max(10, Math.round(end - width))}px`;
+    return;
+  }
+  const width = Math.round(Math.max(250, Math.min(330, end - 10)));
+  box.style.width = `${width}px`; box.style.left = `${Math.max(10, Math.round(end - width))}px`;
+  const below = r.bottom - w0.top + 8;
+  if (below + box.offsetHeight <= wrap.clientHeight - 10) box.style.top = `${Math.round(below)}px`;
 }
 window.addEventListener("resize", () => { if (!$("imgAdj").hidden) imgAdjPlace(); });
 new ResizeObserver(() => { if (!$("imgAdj").hidden) imgAdjPlace(); }).observe($("regpanel"));  // (the Regions panel wider or narrower)
