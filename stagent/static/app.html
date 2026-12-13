@@ -582,6 +582,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 #acDlg .acopt button { width: 100%; }
 @media (max-width: 520px) { #acDlg .acopt { grid-template-columns: 1fr; } }
 #alignbar #alignmsg { min-width: 0; }
+#alignbar #alignGo { padding: 3px 10px; font-size: 12.5px; }
 #tools, #acts, #imgbox, #alignbar { box-sizing: border-box; min-height: 44px; }  /* the notice as tall as the bars */
 .alrow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .alrow:hover { background: var(--bg); } .alrow.alall { border-bottom: 1px solid var(--line); border-radius: 0; }
@@ -957,7 +958,8 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
     </div>
     </div>
     </div>
-    <div id="alignbar" hidden><span id="alignmsg"></span></div>
+    <div id="alignbar" hidden><span id="alignmsg"></span>
+      <button id="alignGo" title="Align the image with the cells: automatically, or with the agent">Align…</button></div>
     </div>
     <div id="imgAdj" class="float" hidden>
       <div class="lh"><b id="iaTitle">Image</b><span class="spacer"></span><button class="ib" id="iaClose" title="Close">✕</button></div>
@@ -1793,12 +1795,18 @@ function iaSave(redraw) {  // the panel's values for this sample and image; a ne
   imgAdjSet(sample, img, a); iaLabels(); applyImgFilter();
   if (redraw) { clearTimeout(IA.t); IA.t = setTimeout(reloadImageTiles, 350); }
 }
-function imgAdjPlace() {  // under the bars at the top of the map, its right edge at theirs (the toolbar's, the image box's)
+function imgAdjPlace() {  // under the bars at the top of the map, its right edge at theirs (the toolbar's, the image box's),
+  // narrower (330 down to 250 px) to keep clear of the Regions panel at its left
   const box = $("imgAdj"), wrap = box.offsetParent; if (!wrap) return;
-  const end = (!$("imgbox").hidden ? $("imgbox") : $("tools")).getBoundingClientRect().right;
-  box.style.left = `${Math.max(10, Math.round(end - wrap.getBoundingClientRect().left - box.offsetWidth))}px`;
+  const x0 = wrap.getBoundingClientRect().left;
+  const end = (!$("imgbox").hidden ? $("imgbox") : $("tools")).getBoundingClientRect().right - x0;
+  const rp = $("regpanel"), from = rp && !rp.hidden && rp.offsetWidth ? rp.getBoundingClientRect().right - x0 + 8 : 10;
+  const width = Math.round(Math.max(250, Math.min(330, end - from)));
+  box.style.width = `${width}px`;
+  box.style.left = `${Math.max(10, Math.round(end - width))}px`;
 }
 window.addEventListener("resize", () => { if (!$("imgAdj").hidden) imgAdjPlace(); });
+new ResizeObserver(() => { if (!$("imgAdj").hidden) imgAdjPlace(); }).observe($("regpanel"));  // (the Regions panel wider or narrower)
 $("imgAdjBtn").onclick = () => { if ($("imgAdj").hidden) openImgAdj(); else $("imgAdj").hidden = true; };
 $("iaClose").onclick = () => { $("imgAdj").hidden = true; };
 ["iaB", "iaC"].forEach((id) => ($(id).oninput = () => iaSave(false)));
@@ -6058,8 +6066,9 @@ function alignBar() {  // an image waits for its alignment
   const s = st.sample;
   $("alignbar").hidden = !(s && s.image_pending);
   if (s && s.image_pending) { $("alignmsg").textContent = `${s.image_pending_kind || "H&E"} image not aligned yet`;
-    $("alignbar").title = "This sample's image is not aligned yet: the cells are shown on a blank background until it is aligned (Steps → Image → Align, or a registration file)"; }
+    $("alignbar").title = "This sample's image is not aligned yet: the cells are shown on a blank background until it is aligned (Align…, Steps → Image → Align, or a registration file)"; }
 }
+$("alignGo").onclick = () => openAlignChoice();
 async function importSample() {  // returns true when the sample was imported
   if (imKind() === "xenium" && st.imXPending) await st.imXPending;  // the fields were just edited: their check first
   if (isFlat() && st.imFPending) await st.imFPending;
@@ -9995,6 +10004,7 @@ function mapTopFit(force) {
   };
   const end0 = lineEnd();
   if (end0) col.style.width = `${end0}px`;
+  acts.parentElement.style.width = end0 ? "" : "auto";  // (no toolbar, an H&E only: the row as long as its boxes)
   const oneLine = (box) => {  // its items side by side: they overlap vertically (items of different heights are centered)
     const rs = [...box.children].filter((x) => !x.hidden && x.offsetWidth).map((x) => x.getBoundingClientRect());
     return !rs.length || Math.max(...rs.map((r) => r.top)) < Math.min(...rs.map((r) => r.bottom)) - 2;
@@ -10037,6 +10047,7 @@ function mapTopFit(force) {
 }
 new ResizeObserver(() => mapTopFit()).observe($("maptop"));
 new MutationObserver(() => mapTopFit(true)).observe($("geneInput"), { attributes: true, attributeFilter: ["hidden"] });  // (the toolbar's length)
+new MutationObserver(() => mapTopFit(true)).observe($("tools"), { attributes: true, attributeFilter: ["hidden"] });  // (an H&E only: none)
 new MutationObserver(() => mapTopFit(true)).observe($("acts"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
 new MutationObserver(() => mapTopFit(true)).observe($("imgbox"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
 if (document.fonts) document.fonts.ready.then(() => mapTopFit(true));  // (the lengths measured again in the final font)
