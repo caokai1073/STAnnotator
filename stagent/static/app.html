@@ -275,10 +275,10 @@ body.desktop #side { display: none; }
 #maptop .mtrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; min-width: 0; }
 #maptop .mtrow > #acts { flex: 1 1 auto; min-width: min(100%, 236px); }  /* (too narrow for both: the image's box goes below, at the right) */
 #maptop .mtrow > #imgbox { flex: none; margin-left: auto; }  /* (its right edge under the toolbar's) */
-/* a narrow map (the two boxes not on one row): the agent's buttons and Adjust show their icons only (the name in the
-   tooltip), so the boxes stay side by side, each on one line */
-#maptop.compact #acts > button .bt, #maptop.compact #imgAdjBtn .bt { display: none; }
-#maptop.compact #acts > button, #maptop.compact #imgAdjBtn { padding: 5px; }
+/* a narrow map (the two boxes not on one row): the agent's buttons show their icons only (the name in the tooltip),
+   so the boxes stay side by side, each on one line */
+#maptop.compact #acts > button .bt { display: none; }
+#maptop.compact #acts > button { padding: 5px; }
 #maptop.compact #imgbox #imgSel { width: 104px; }
 #viewerwrap.pl #maptop { right: 360px !important; }
 #tools, #acts, #imgbox { padding: 6px 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -297,7 +297,7 @@ body.desktop #side { display: none; }
 #glDlg .dh select, #glDlg .dh input[type=text] { height: 32px; }  /* the overview's Color by: as on the map */
 #maptop button { padding: 5px 9px; }
 #tools .vsep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
-#tools .mtend { display: flex; gap: 6px; align-items: center; align-self: stretch; margin-left: auto; }
+#tools .mtend { display: flex; gap: 6px; align-items: center; align-self: stretch; }
 /* Hide cells / Hide H&E: while hidden, the icon is struck through (instead of a filled button) */
 #hide.on, #hideHE.on { background: var(--panel); color: var(--ink); border-color: var(--line); position: relative; }
 #hide.on::after, #hideHE.on::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 2px;
@@ -929,12 +929,12 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <label>Opacity <input type="range" id="opacity" min="0" max="100" value="100"></label>
       <label title="Size of the cell dots">Dot size <input type="range" id="dotsize" min="20" max="300" value="100" step="10">
         <span id="dotsizeVal" style="min-width:34px">1.0×</span></label>
-      <button id="hide" title="Hide the cells: the image only (h)">Hide cells</button>
-      <button id="hideHE" title="Hide the image: the cells only (e)">Hide image</button>
-      <span class="mtend">  <!-- Undo and Refresh together at the toolbar's right end -->
+      <span class="mtend">  <!-- the hide buttons, a line, Undo and Refresh (icons): they wrap together -->
+        <button id="hide" title="Hide the cells: the image only (h)">Hide cells</button>
+        <button id="hideHE" title="Hide the image: the cells only (e)">Hide image</button>
         <span class="vsep"></span>
         <button id="undo" disabled title="Undo your last action (everything the agent changed for one request goes back at once)">Undo</button>
-        <button id="refresh" title="Show the latest of everything: the server reads the sample, its image and annotations from disk again and the page reloads what it shows (the view, color mode and legend choice stay)">Refresh</button>
+        <button id="refresh" title="Refresh: show the latest of everything: the server reads the sample, its image and annotations from disk again and the page reloads what it shows (the view, color mode and legend choice stay)">Refresh</button>
       </span>
     </div>
     <div class="mtrow">  <!-- the agent's box and, to its right, the image's (Image, Adjust) -->
@@ -951,7 +951,7 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
     </div>
     <div id="imgbox" class="float" hidden>
       <label id="imgWrap" hidden title="The image under the cells: the H&amp;E, the DAPI, a protein / IF stain… (each placed on the cells by its own registration)"><select id="imgSel"></select></label>
-      <button id="imgAdjBtn" title="Brightness and contrast of the image shown (a fluorescence image also its display range and gamma)">Adjust</button>
+      <button id="imgAdjBtn" title="Adjust: brightness and contrast of the image shown (a fluorescence image also its display range and gamma)">Adjust</button>
     </div>
     </div>
     </div>
@@ -1607,10 +1607,11 @@ function decorate(b, name, only) {  // icon + label, or the icon only (the label
 const ICON_ONLY = { rmSample: "trash", rmProject: "trash", sessDel: "x", hdrShow: "chev-left", hdrHide: "chev-right", helpBtn: "help", bugBtn: "bug", slPrev: "chev-left", slNext: "chev-right",
   lgtoggle: "chev-up", rgtoggle: "chev-up", stepsFold: "chev-up", plclose: "x", emClose: "x", imClose: "x", rcClose: "x", clClose: "x", rpClose: "x",
   xpClose: "x", glClose: "x", anClose: "x", rvClose: "x", hpClose: "x", anCsv: "download", rpSave: "download", mkExport: "download",
-  fbUp: "arrow-up", fbHome: "home", rsClose: "x", hide: "cell", hideHE: "image", shotBtn: "camera" };
+  fbUp: "arrow-up", fbHome: "home", rsClose: "x", hide: "cell", hideHE: "image", shotBtn: "camera",
+  undo: "undo", refresh: "refresh", imgAdjBtn: "sliders" };
 const ICON_TEXT = { qfBtn: "play", importBtn: "import", clearAll: "trash", allSamples: "grid", connBtn: "monitor", 
   openMarkers: "list", openRef: "file", openEx: "file", annotate: "play", eRun: "play", eShow: "scatter", nRun: "play",
-  undo: "undo", refresh: "refresh", claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", report: "file", imgAdjBtn: "sliders", export: "share", reset: "trash",
+  claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", report: "file", export: "share", reset: "trash",
   draw: "pen", emLasso: "lasso", emClear: "x", emZoom: "target", send: "send",
   mkImport: "import", mkCheck: "check", mkSave: "save", mkDraft: "sparkle", mkOrganUse: "list", mkOrganAgent: "sparkle", mkClose: "check", imGo: "import",
   acAuto: "target", acAgent: "sparkle", hiImgPick: "folder", hiRegPick: "folder", hiGo: "import", refPick: "folder", exPick: "folder", refClose: "check", exClose: "check", rcTest: "check",
