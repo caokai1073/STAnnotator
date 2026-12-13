@@ -10005,7 +10005,8 @@ function mapTopFit(force) {
   // (61 to 260 px; longer, the box goes to the right end)
   const sized = () => {
     if (img.hidden || $("imgWrap").hidden) return fits();
-    const want = Math.floor(sel.offsetWidth - (acts.offsetWidth + 8 + img.offsetWidth - acts.parentElement.clientWidth));
+    // (2 px to spare: widths are fractions of a pixel in WebKit, a row exactly as long wrapped the image's box)
+    const want = Math.floor(sel.offsetWidth - (acts.offsetWidth + 8 + img.offsetWidth - acts.parentElement.clientWidth)) - 2;
     if (want < 61) return false;
     sel.style.width = `${Math.min(want, 260)}px`;
     return fits();
@@ -10015,7 +10016,7 @@ function mapTopFit(force) {
   const named = (lineW) => {
     if (!lineW) return false;
     col.style.width = `${w}px`; sel.style.width = "61px";
-    const need = acts.offsetWidth + (img.hidden ? 0 : 8 + img.offsetWidth), extra = Math.ceil(need - parseFloat(lineW)) + 1;
+    const need = acts.offsetWidth + (img.hidden ? 0 : 8 + img.offsetWidth), extra = Math.ceil(need - parseFloat(lineW)) + 3;
     if (need > w || extra <= 0) { sel.style.width = ""; return false; }
     sliders.forEach((x) => (x.style.width = `${80 + Math.ceil(extra / 2)}px`));
     col.style.width = `${parseFloat(lineW) + extra}px`;
