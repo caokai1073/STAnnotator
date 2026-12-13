@@ -270,10 +270,13 @@ body.desktop #side { display: none; }
           align-items: flex-start; pointer-events: none; }
 #maptop > .float, #maptop .mtrow > .float, #maptop .mtcol > .float { position: static; pointer-events: auto; }
 #maptop .mtcol { display: flex; flex-direction: column; gap: 8px; align-items: stretch; pointer-events: none; min-width: 0; max-width: 100%;
-                 width: max-content; }  /* as wide as the row below (the agent's box and the image's): the toolbar wraps in it */
-#maptop .mtcol > #tools { width: 0; min-width: 100%; box-sizing: border-box; }  /* (it does not widen the column) */
+                 width: max-content; }  /* as long as the toolbar's longest line (mapTopFit; it wraps when the map is
+                 narrow); the row below (the agent's box and the image's) fits in it, the image's choice as long as makes it
+                 end there: the toolbar, the image's box and its Adjust box end at the same right edge */
+#maptop .mtcol > #tools { box-sizing: border-box; }
+#maptop .mtcol > .mtrow { width: 0; min-width: 100%; box-sizing: border-box; }  /* (it does not widen the column) */
 #maptop .mtrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; min-width: 0; }
-#maptop .mtrow > #acts { flex: 1 1 auto; min-width: min(100%, 236px); }  /* (too narrow for both: the image's box goes below, at the right) */
+#maptop .mtrow > #acts { flex: none; max-width: 100%; }  /* (too narrow for both: the image's box goes below, at the right) */
 #maptop .mtrow > #imgbox { flex: none; margin-left: auto; }  /* (its right edge under the toolbar's) */
 /* a narrow map (the two boxes not on one row): the agent's buttons show their icons only (the name in the tooltip),
    so the boxes stay side by side, each on one line */
@@ -293,7 +296,7 @@ body.desktop #side { display: none; }
 .irlist .k { color: var(--muted); font-size: 11.5px; margin-left: auto; }
 #imgbox #imgSel { height: 32px; width: 118px; }
 #tools input[type=range] { width: 80px; }
-#tools #mode { width: 132px; height: 32px; }  /* as tall as the buttons below it */
+#tools #mode { width: 99px; height: 32px; }  /* as tall as the buttons below it */
 #glDlg .dh select, #glDlg .dh input[type=text] { height: 32px; }  /* the overview's Color by: as on the map */
 #maptop button { padding: 5px 9px; }
 #tools .vsep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
@@ -663,7 +666,7 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <button id="bugBtn" title="Report a bug: what happened (with screenshots if they help), your conversations with the agent, its tool calls and the app's log, for the developers">Report a bug</button>
       <button id="hdrHide" title="Fold the toolbar to the right for a bigger map (t)" style="padding:4px 9px">›</button></div>
     <div class="io"><button id="importBtn" title="Add a sample (Xenium or Atera files, h5ad or RDS), then its image and registration">Import</button>
-    <button id="export" disabled title="Save the cell table (CSV), the registration, or the analysis as a Jupyter notebook">Export</button>
+    <button id="export" disabled title="Save the cell table (CSV), the annotation report, the registration, or the analysis as a Jupyter notebook">Export</button>
     <button id="connBtn" hidden title="Work on this computer or on a server over SSH">Local</button></div>
   </div>
   <div class="tabs main" id="mainTabs" role="tablist">
@@ -945,7 +948,6 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
         <optgroup label="Codex"><option value="codex">Codex</option></optgroup></select>
       <button id="priorBtn" disabled title="The tissue priors the agent's Review uses: the organ chosen from your annotation and its literature priors; edit them and the Review follows your version">Prior</button>
       <button id="plaus" disabled title="The agent reviews one part of the analysis (annotation, spatial organization, embedding, niches, compare, signaling): its advice, checked by the agent itself">Review</button>
-      <button id="report" disabled title="The annotation report the agent writes: method, composition, compartments, quality, open questions">Report</button>
       <div class="seg" id="reviewMode" title="How the agent's changes are taken. Manual: each waits for you in a review window (Accept or Dismiss). Auto: each is applied at once, without the window; Undo takes it back."><button data-m="manual">Manual</button><button data-m="auto">Auto</button></div>
       <span id="vinfo" hidden></span>
     </div>
@@ -1455,6 +1457,11 @@ T and NK cells: CD3E|NKG7+ EPCAM-
       <div class="hint">One row per cell: cell id, region, cell type, lineage, type levels, confidence, expression label,
         marker cluster, hand-labeled, niche, Leiden cluster, UMAP 1 and 2 (when computed) and the coordinates (um).</div>
       <div class="row"><span class="spacer"></span><button id="xpCsv" class="primary">Save CSV…</button></div></div>
+    <div class="clcard" id="xpReportCard"><b>Annotation report (Markdown)</b>
+      <div class="hint">The report the agent writes about this annotation: method, composition, compartments, quality and
+        open questions. Open it to read it, ask the agent to write or update it, and save it as a Markdown file.</div>
+      <div class="row"><span class="hint" id="xpReportInfo"></span><span class="spacer"></span>
+        <button id="xpReport" class="primary">Open report…</button></div></div>
     <div class="clcard" id="xpNbCard"><b>Analysis notebook (Jupyter)</b>
       <div class="hint">The code of every step with this annotation's parameters (data, placement on the image, annotation
         with its regions, priors and corrections, PCA / UMAP / Leiden, niches) and its results (tables, figures).
@@ -1611,7 +1618,7 @@ const ICON_ONLY = { rmSample: "trash", rmProject: "trash", sessDel: "x", hdrShow
   undo: "undo", refresh: "refresh", imgAdjBtn: "sliders" };
 const ICON_TEXT = { qfBtn: "play", importBtn: "import", clearAll: "trash", allSamples: "grid", connBtn: "monitor", 
   openMarkers: "list", openRef: "file", openEx: "file", annotate: "play", eRun: "play", eShow: "scatter", nRun: "play",
-  claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", report: "file", export: "share", reset: "trash",
+  claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", xpReport: "file", export: "share", reset: "trash",
   draw: "pen", emLasso: "lasso", emClear: "x", emZoom: "target", send: "send",
   mkImport: "import", mkCheck: "check", mkSave: "save", mkDraft: "sparkle", mkOrganUse: "list", mkOrganAgent: "sparkle", mkClose: "check", imGo: "import",
   acAuto: "target", acAgent: "sparkle", hiImgPick: "folder", hiRegPick: "folder", hiGo: "import", refPick: "folder", exPick: "folder", refClose: "check", exClose: "check", rcTest: "check",
@@ -1786,9 +1793,10 @@ function iaSave(redraw) {  // the panel's values for this sample and image; a ne
   imgAdjSet(sample, img, a); iaLabels(); applyImgFilter();
   if (redraw) { clearTimeout(IA.t); IA.t = setTimeout(reloadImageTiles, 350); }
 }
-function imgAdjPlace() {  // to the right of the Regions panel (not over it), under the bars at the top of the map
-  const rp = $("regpanel"), shown = rp && !rp.hidden && rp.offsetWidth;
-  $("imgAdj").style.left = `${shown ? rp.offsetLeft + rp.offsetWidth + 8 : 10}px`;
+function imgAdjPlace() {  // under the bars at the top of the map, its right edge at theirs (the toolbar's, the image box's)
+  const box = $("imgAdj"), wrap = box.offsetParent; if (!wrap) return;
+  const end = (!$("imgbox").hidden ? $("imgbox") : $("tools")).getBoundingClientRect().right;
+  box.style.left = `${Math.max(10, Math.round(end - wrap.getBoundingClientRect().left - box.offsetWidth))}px`;
 }
 window.addEventListener("resize", () => { if (!$("imgAdj").hidden) imgAdjPlace(); });
 $("imgAdjBtn").onclick = () => { if ($("imgAdj").hidden) openImgAdj(); else $("imgAdj").hidden = true; };
@@ -2322,7 +2330,7 @@ function closeSession() {
   if (typeof PC !== "undefined" && PC.peek) { PC.peek = false; $("pcBack").hidden = true; }
   panelsWait(); $("cellcard").classList.remove("show");
   $("empty").style.display = "flex";
-  ["undo", "export", "send", "plaus", "report", "nRun", "eRun", "eShow"].forEach((b) => ($(b).disabled = true));
+  ["undo", "export", "send", "plaus", "nRun", "eRun", "eShow"].forEach((b) => ($(b).disabled = true));
   closeEmbedding(); st.emb = null; EM.selAll = null; EM.lassoRaw = null; setSelection(null); $("einfo").textContent = "Open or make an annotation first";
   st.niche = null; st.nicheSig = undefined; $("nicheinfo").textContent = "Open or make an annotation first";
   try { AN.by = {}; syncLast(); } catch (e) { /* before the analyses' code is set up */ }
@@ -2419,7 +2427,7 @@ async function openSession(sid) {
   if (st.sample && st.sample.sessions && st.sample.sessions.some((x) => x.session_id === sid)) store(`ann:${st.sample.sample_id}`, sid);  // reopened after a reload
   st.imageOnly = !!(st.sample && st.sample.image_only);  // before the legend and regions are drawn
   $("empty").style.display = "none";
-  ["undo", "export", "send", "plaus", "report", "nRun", "eRun"].forEach((b) => ($(b).disabled = false));
+  ["undo", "export", "send", "plaus", "nRun", "eRun"].forEach((b) => ($(b).disabled = false));
   syncKMode();
   $("carryWrap").style.visibility = "visible";
   $("input").disabled = false; $("composerhint").textContent = "Tip: refer to regions you drew by their name.";
@@ -2460,7 +2468,6 @@ async function openSession(sid) {
   if (stale()) return;
   if (st.placeholder) {  // not annotated yet: regions, the registration, the agent, Embed and Niche (NMF programs: expression
     // only); the other analyses need cell types
-    $("report").disabled = true;
     syncExport();  // the registration, cell positions and regions can be saved before any annotation
     $("anSave").disabled = true;
   }
@@ -2483,7 +2490,7 @@ function imageOnlyUI() {
   if (!on) $("tools").hidden = false;
   $("session").disabled = on;
   if (on) {
-    ["qfBtn", "sessDel", "sessRename", "anSave", "anLoad", "report", "plaus"].forEach((b) => ($(b).disabled = true));
+    ["qfBtn", "sessDel", "sessRename", "anSave", "anLoad", "plaus"].forEach((b) => ($(b).disabled = true));
     $("export").disabled = !st.sid;
   }
   $("composerhint").textContent = on ? "Tip: ask the agent about the tissue or to outline an area; regions you draw are named by you."
@@ -6357,7 +6364,7 @@ const HELP = `
   <li><b>Show on map</b> zooms the map to them; <b>Clear</b> ends the selection.</li></ul></li>
 <li>Color by <b>Leiden clusters</b> shows the clusters on the map.</li></ul>
 
-<h3>Review and Report</h3><ul>
+<h3>Review and the report</h3><ul>
 <li><b>Review</b> (bar on the map): choose what the agent reviews.<ul>
   <li><b>Annotation</b>: the computed checks of markers and out-of-place cells, judged on the H&amp;E, and advice on
     the cell types.</li>
@@ -6370,7 +6377,7 @@ const HELP = `
   <li>One click acts on an item: add a region or a prior, name the niches, color the map, or put suggested settings
     in a tab.</li>
   <li>The panel's menu switches between the parts; <b>solve</b> hides a computed check.</li></ul></li>
-<li><b>Report</b>: the agent writes the annotation report; <b>Save…</b> keeps it as a Markdown file.</li></ul>
+<li><b>Export</b> › <b>Open report…</b>: the agent writes the annotation report; <b>Save…</b> keeps it as a Markdown file.</li></ul>
 
 <h3>Niche</h3><ul>
 <li>Set the identity, k and number of niches, then <b>Run niches</b>.<ul>
@@ -6458,8 +6465,7 @@ const HELP = `
   <li>the regions as GeoJSON (the image's pixels, as QuPath writes annotations);</li>
   <li>or the whole analysis as a Jupyter notebook that runs without this app (code with this annotation's
     parameters, and its results; the last trajectory too).</li></ul></li>
-<li><b>Agent</b> (bar on the map) opens your own agent (Claude Code or Codex: the choice beside it), connected to this app. <b>Undo</b> and
-  <b>Report</b> are there too.</li>
+<li><b>Agent</b> (bar on the map) opens your own agent (Claude Code or Codex: the choice beside it), connected to this app. <b>Undo</b> is on the map's toolbar.</li>
 <li>Something went wrong? The bug icon (top right, between <b>?</b> and <b>›</b>):<ul>
   <li>describe the bug in a few words, and add up to 3 screenshots if they help (choose, drop or paste them);</li>
   <li>the report adds your conversations with the agent, its tool calls and proposals, the analyses you ran (their
@@ -6479,7 +6485,7 @@ Anything that would change your data opens here in a review window first and is 
 <li>Other doors to the agent:<ul>
   <li><b>Ask Agent</b> in a result window (DE genes, top genes, signaling, trajectory) sends that result to it.</li>
   <li><b>Review</b> (bar on the map): the agent reviews one part of the analysis.</li>
-  <li><b>Report → Ask Agent to write it</b>; in <b>Markers…</b>, <b>Refine with the agent</b>.</li></ul></li>
+  <li><b>Export › Open report… → Ask Agent to write it</b>; in <b>Markers…</b>, <b>Refine with the agent</b>.</li></ul></li>
 <li>What comes back:<ul>
   <li>An answer in the agent's window, with the numbers the tools computed (cells, shares, genes, p-values).</li>
   <li>Figures it looked at (H&amp;E crops, maps, UMAPs), which it describes and can show you.</li>
@@ -6560,7 +6566,7 @@ Anything that would change your data opens here in a review window first and is 
   types the model confuses, and what to do about them.</li></ul>
 
 <h3>Reports and export</h3><ul>
-<li>“Write the annotation report”: under <b>Report</b>, to read or save as Markdown.</li>
+<li>“Write the annotation report”: under <b>Export</b> › <b>Open report…</b>, to read or save as Markdown.</li>
 <li>“Export the cell table”, “export a notebook”: files in the data folder, as <b>Export</b> writes them.</li>
 <li>“Anything interesting in this tissue?”: hypotheses with the numbers behind them, and how to test them here.</li></ul>
 
@@ -9973,20 +9979,65 @@ function mapTopFit(force) {
   const top = $("maptop"), w = top.clientWidth;
   if (!force && w === mtFitW) return;  // (only a change of width or of the buttons shown decides again)
   mtFitW = w;
-  const acts = $("acts"), img = $("imgbox");
+  const col = top.querySelector(".mtcol"), tools = $("tools"), acts = $("acts"), img = $("imgbox"), sel = $("imgSel");
+  const sliders = [$("opacity"), $("dotsize")];
+  col.style.width = ""; sel.style.width = ""; sliders.forEach((x) => (x.style.width = ""));
+  top.classList.remove("compact");
+  // the toolbar as long as its longest line: a toolbar wrapped over two lines keeps the width it was given (a blank
+  // after the first line's end), so its column is set to the line's end
+  const lineEnd = () => {  // the toolbar's length to the end of its longest line (0: not shown)
+    const tl = tools.getBoundingClientRect().left, cs = getComputedStyle(tools);
+    let right = 0;
+    tools.querySelectorAll(":scope > *, :scope > .mtend > *").forEach((e) => {
+      const r = e.getBoundingClientRect(); if (r.width) right = Math.max(right, r.right);
+    });
+    return right ? Math.ceil(right - tl + parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth)) + 1 : 0;
+  };
+  const end0 = lineEnd();
+  if (end0) col.style.width = `${end0}px`;
   const fits = () => {
     const a = acts.getBoundingClientRect(), i = img.getBoundingClientRect();
     const oneLine = [...acts.children].filter((x) => !x.hidden && x.offsetParent).every((x, _, all) => Math.abs(x.offsetTop - all[0].offsetTop) < 4);
     return oneLine && (img.hidden || Math.abs(a.top - i.top) < 2);
   };
-  top.classList.remove("compact");
-  if (fits()) return;
-  top.classList.add("compact");  // icons only if that puts both boxes on one row; else the buttons keep their names
-  if (!img.hidden && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) >= 2) top.classList.remove("compact");
+  // the image's box right after the agent's, its choice as long as makes the row end at the toolbar's end
+  // (64 to 260 px; longer, the box goes to the right end)
+  const sized = () => {
+    if (img.hidden || $("imgWrap").hidden) return fits();
+    const want = Math.floor(sel.offsetWidth - (acts.offsetWidth + 8 + img.offsetWidth - acts.parentElement.clientWidth));
+    if (want < 64) return false;
+    sel.style.width = `${Math.min(want, 260)}px`;
+    return fits();
+  };
+  // the buttons' names longer than the toolbar's line: the row as long as they need (the image's choice 64 px) when the
+  // map is wide enough, the toolbar's two sliders longer by as much (its line ends there too)
+  const named = (lineW) => {
+    if (!lineW) return false;
+    col.style.width = `${w}px`; sel.style.width = "64px";
+    const need = acts.offsetWidth + (img.hidden ? 0 : 8 + img.offsetWidth), extra = Math.ceil(need - parseFloat(lineW)) + 1;
+    if (need > w || extra <= 0) { sel.style.width = ""; return false; }
+    sliders.forEach((x) => (x.style.width = `${80 + Math.ceil(extra / 2)}px`));
+    col.style.width = `${parseFloat(lineW) + extra}px`;
+    if (Math.abs(lineEnd() - tools.offsetWidth) <= 3 && sized()) return true;  // (the sliders on the longest line)
+    sliders.forEach((x) => (x.style.width = ""));
+    return false;
+  };
+  const line = col.style.width;
+  if (!sized() && !named(line)) {
+    col.style.width = line; sel.style.width = "";
+    top.classList.add("compact");  // icons only if the names do not fit the map's width; else the buttons keep their names
+    if (!sized()) {
+      sel.style.width = "";
+      if (!img.hidden && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) >= 2) top.classList.remove("compact");
+    }
+  }
+  if (!$("imgAdj").hidden) imgAdjPlace();
 }
 new ResizeObserver(() => mapTopFit()).observe($("maptop"));
+new MutationObserver(() => mapTopFit(true)).observe($("geneInput"), { attributes: true, attributeFilter: ["hidden"] });  // (the toolbar's length)
 new MutationObserver(() => mapTopFit(true)).observe($("acts"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
-new MutationObserver(() => mapTopFit(true)).observe($("imgbox"), { attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(() => mapTopFit(true)).observe($("imgbox"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+if (document.fonts) document.fonts.ready.then(() => mapTopFit(true));  // (the lengths measured again in the final font)
 function segmented(id) {  // a select shown as a row of buttons (the select keeps the value)
   const sel = $(id), box = document.querySelector(`.seg[data-for="${id}"]`);
   [...sel.options].forEach((o) => {
@@ -10116,7 +10167,7 @@ async function openReport() {
   $("rpSave").disabled = !r;
   if (!$("rpDlg").open) $("rpDlg").showModal();
 }
-$("report").onclick = () => openReport().catch((e) => toast(e.message, 6000));
+$("xpReport").onclick = () => { $("xpDlg").close(); openReport().catch((e) => toast(e.message, 6000)); };
 $("rpClose").onclick = () => $("rpDlg").close();
 $("rpAsk").onclick = async () => {
   try {
@@ -10148,6 +10199,16 @@ $("export").onclick = () => {
   $("xpInfo").textContent = xp && xp.slices[st.sample.sample_id] ? `${xp.name} · ${sampleName(st.sample)}` : sampleName(st.sample); $("xpStatus").textContent = "";
   $("xpCsv").disabled = $("xpNb").disabled = $("xpGuide").disabled = !annotated;  // these need the cell types
   $("xpCsv").title = $("xpNb").title = $("xpGuide").title = annotated ? "" : "Annotate the sample first";
+  $("xpReport").disabled = !annotated; $("xpReport").title = annotated ? "" : "Annotate the sample first";
+  $("xpReportInfo").textContent = "";
+  if (annotated) {
+    const sid = st.sid;
+    api(`/api/s/${sid}/report`).then((r) => {
+      if (sid !== st.sid) return;
+      const rp = r.report;
+      $("xpReportInfo").textContent = rp ? `Written for version ${rp.version} · ${rp.time.replace("T", " ")}` : "No report yet";
+    }).catch(() => {});
+  }
   xpFillNotebooks(annotated);
   const placed = cellsPlaced();
   const by = st.sample.registration_by || "file", local = /local correction|piece moves|nuclei correction|cell positions/.test(by);
@@ -10156,7 +10217,7 @@ $("export").onclick = () => {
     ? `Registration: the affine that places the cells on the image (made by: ${placedBy(by)}): columns a11, a12, a21, a22, tx, ty (cell um to image pixels). It can be used again as the registration file of an import, or by other tools.`
     : "The cells are not on an image yet: import an image and its registration, or align it with the agent.";
   const only = !!st.sample.image_only, nOut = ((st.regions && st.regions.polygons) || []).length;
-  ["xpCsvCard", "xpNbCard", "xpGuideCard", "xpRegCard"].forEach((id) => ($(id).hidden = only));
+  ["xpCsvCard", "xpReportCard", "xpNbCard", "xpGuideCard", "xpRegCard"].forEach((id) => ($(id).hidden = only));
   $("xpGeo").disabled = !st.sid || !nOut; $("xpGeo").title = nOut ? "" : st.sid ? "No outlines drawn in this version" : "No regions: open the sample's annotation";
   $("xpGeo").classList.toggle("primary", only);
   $("xpPosInfo").textContent = !placed ? "" : local

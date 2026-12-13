@@ -174,7 +174,7 @@ Reviewing (Review: the user picks one part of the analysis; or when asked what y
   few well-supported items beat many. If you can start a subagent, let it check the drafts without your reasoning.
   Do not repeat what the review candidates already show. Regions are the user's: propose outlines to add, never
   region columns of the dataset. Say "about" when a number is an estimate. Change nothing while reviewing.
-- A report (the viewer's Report button, or when asked): gather annotation_facts, session_summary, sample_context,
+- A report (the viewer's Export > Open report, or when asked): gather annotation_facts, session_summary, sample_context,
   list_advice, check_plausibility and review_markers, and save it with write_report.
 
 Aligning cells to an image (the app's "Align with Claude", or when asked): alignment_status, then
