@@ -271,15 +271,18 @@ body.desktop #side { display: none; }
           align-items: flex-start; pointer-events: none; }
 #maptop > .float, #maptop .mtrow > .float, #maptop .mtcol > .float { position: static; pointer-events: auto; }
 #maptop .mtcol { display: flex; flex-direction: column; gap: 8px; align-items: stretch; pointer-events: none; min-width: 0; max-width: 100%;
-                 width: max-content; }  /* as wide as the row below (the agent's box and the image's): the toolbar wraps in it */
-#maptop .mtcol > #tools { width: 0; min-width: 100%; box-sizing: border-box; }  /* (it does not widen the column) */
+                 width: max-content; }  /* as long as the toolbar's longest line (mapTopFit; it wraps when the map is
+                 narrow); the row below (the agent's box and the image's) fits in it, the image's choice as long as makes it
+                 end there: the toolbar, the image's box and its Adjust box end at the same right edge */
+#maptop .mtcol > #tools { box-sizing: border-box; }
+#maptop .mtcol > .mtrow { width: 0; min-width: 100%; box-sizing: border-box; }  /* (it does not widen the column) */
 #maptop .mtrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; min-width: 0; }
-#maptop .mtrow > #acts { flex: 1 1 auto; min-width: min(100%, 236px); }  /* (too narrow for both: the image's box goes below, at the right) */
+#maptop .mtrow > #acts { flex: none; max-width: 100%; }  /* (too narrow for both: the image's box goes below, at the right) */
 #maptop .mtrow > #imgbox { flex: none; margin-left: auto; }  /* (its right edge under the toolbar's) */
-/* a narrow map (the two boxes not on one row): the agent's buttons and Adjust show their icons only (the name in the
-   tooltip), so the boxes stay side by side, each on one line */
-#maptop.compact #acts > button .bt, #maptop.compact #imgAdjBtn .bt { display: none; }
-#maptop.compact #acts > button, #maptop.compact #imgAdjBtn { padding: 5px; }
+/* a narrow map (the two boxes not on one row): the agent's buttons show their icons only (the name in the tooltip),
+   so the boxes stay side by side, each on one line */
+#maptop.compact #acts > button .bt { display: none; }
+#maptop.compact #acts > button { padding: 5px; }
 #maptop.compact #imgbox #imgSel { width: 104px; }
 #viewerwrap.pl #maptop { right: 360px !important; }
 #tools, #acts, #imgbox { padding: 6px 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -292,13 +295,13 @@ body.desktop #side { display: none; }
 .irlist label { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
 .irlist label:hover { background: var(--bg); }
 .irlist .k { color: var(--muted); font-size: 11.5px; margin-left: auto; }
-#imgbox #imgSel { height: 32px; width: 118px; }
+#imgbox #imgSel { height: 32px; width: 118px; padding-left: 5px; font-size: 12.5px; }  /* (short when the row is tight: the name still shows) */
 #tools input[type=range] { width: 80px; }
-#tools #mode { width: 132px; height: 32px; }  /* as tall as the buttons below it */
+#tools #mode { width: 99px; height: 32px; }  /* as tall as the buttons below it */
 #glDlg .dh select, #glDlg .dh input[type=text] { height: 32px; }  /* the overview's Color by: as on the map */
 #maptop button { padding: 5px 9px; }
 #tools .vsep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 2px; }
-#tools .mtend { display: flex; gap: 6px; align-items: center; align-self: stretch; margin-left: auto; }
+#tools .mtend { display: flex; gap: 6px; align-items: center; align-self: stretch; }
 /* Hide cells / Hide H&E: while hidden, the icon is struck through (instead of a filled button) */
 #hide.on, #hideHE.on { background: var(--panel); color: var(--ink); border-color: var(--line); position: relative; }
 #hide.on::after, #hideHE.on::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 2px;
@@ -306,7 +309,7 @@ body.desktop #side { display: none; }
 #maptop button.ib { padding: 5px; }
 #tools, #acts, #imgbox { gap: 6px; }
 #acts #vinfo { font-size: 11.5px; color: var(--muted); padding: 0 2px; }
-#agentModel { height: 32px; font-size: 12.5px; padding: 0 2px; width: auto; min-width: 0; }
+#agentModel { height: 32px; font-size: 12.5px; padding: 0 2px; width: 74px; min-width: 0; }  /* ("Default" and its arrow) */
 header .br { flex: 1 1 100%; height: 0; }
 #tools label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 #legend { left: 10px; bottom: 10px; width: 270px; max-height: 45%; display: flex; flex-direction: column; }
@@ -345,7 +348,8 @@ header .br { flex: 1 1 100%; height: 0; }
 #imgAdj { top: calc(var(--maptop, 44px) + 18px); left: 10px; width: 330px; z-index: 30; }  /* (over the panels below the toolbar while open) */
 #imgAdj .lh { display: flex; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; gap: 6px; }
 #imgAdj .iabody { padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-#imgAdj label { display: grid; grid-template-columns: 74px 1fr 64px; align-items: center; gap: 6px; color: var(--muted); }
+#imgAdj label { display: grid; grid-template-columns: 74px minmax(0, 1fr) 64px; align-items: center; gap: 6px; color: var(--muted); }
+#imgAdj input[type=range] { min-width: 0; }  /* (the sliders shrink with a narrower box; else the values stick out at its right) */
 #imgAdj input[type=number] { width: 64px; padding: 2px 4px; font-size: 12px; }
 #imgAdj label span { text-align: right; font-variant-numeric: tabular-nums; }
 #imgAdj .iabtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
@@ -557,7 +561,8 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 #imDlg textarea, #hiDlg textarea { resize: none; overflow: hidden; }  /* grows with what is entered (autoGrow) */
 .frow input[type=text], .frow textarea, .frow select { width: 100%; min-width: 0; }
 .frow textarea { font: 12px ui-monospace, Menlo, monospace; resize: vertical; }
-.imkind { display: flex; gap: 16px; margin-bottom: 6px; }
+.imkind { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
+.imkind label { white-space: nowrap; }
 .choice { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
 .choice button { padding: 2px 10px; font-size: 12.5px; }
 .choice.hicol { flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -579,6 +584,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 #acDlg .acopt button { width: 100%; }
 @media (max-width: 520px) { #acDlg .acopt { grid-template-columns: 1fr; } }
 #alignbar #alignmsg { min-width: 0; }
+#alignbar #alignGo { padding: 3px 10px; font-size: 12.5px; }
 #tools, #acts, #imgbox, #alignbar { box-sizing: border-box; min-height: 44px; }  /* the notice as tall as the bars */
 .alrow { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 4px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .alrow:hover { background: var(--bg); } .alrow.alall { border-bottom: 1px solid var(--line); border-radius: 0; }
@@ -663,7 +669,7 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <button id="bugBtn" title="Report a bug: what happened (with screenshots if they help), your conversations with the agent, its tool calls and the app's log, for the developers">Report a bug</button>
       <button id="hdrHide" title="Fold the toolbar to the right for a bigger map (t)" style="padding:4px 9px">›</button></div>
     <div class="io"><button id="importBtn" title="Add a sample (Xenium or Atera files, h5ad or RDS), then its image and registration">Import</button>
-    <button id="export" disabled title="Save the cell table (CSV), the registration, or the analysis as a Jupyter notebook">Export</button>
+    <button id="export" disabled title="Save the cell table (CSV), the annotation report, the registration, or the analysis as a Jupyter notebook">Export</button>
     <button id="connBtn" hidden title="Work on this computer or on a server over SSH">Local</button></div>
   </div>
   <div class="tabs main" id="mainTabs" role="tablist">
@@ -929,32 +935,33 @@ body.shot main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minm
       <label>Opacity <input type="range" id="opacity" min="0" max="100" value="100"></label>
       <label title="Size of the cell dots">Dot size <input type="range" id="dotsize" min="20" max="300" value="100" step="10">
         <span id="dotsizeVal" style="min-width:34px">1.0×</span></label>
-      <button id="hide" title="Hide the cells: the image only (h)">Hide cells</button>
-      <button id="hideHE" title="Hide the image: the cells only (e)">Hide image</button>
-      <span class="mtend">  <!-- Undo and Refresh together at the toolbar's right end -->
+      <span class="mtend">  <!-- the hide buttons, a line, Undo and Refresh (icons): they wrap together -->
+        <button id="hide" title="Hide the cells: the image only (h)">Hide cells</button>
+        <button id="hideHE" title="Hide the image: the cells only (e)">Hide image</button>
         <span class="vsep"></span>
         <button id="undo" disabled title="Undo your last action (everything the agent changed for one request goes back at once)">Undo</button>
-        <button id="refresh" title="Show the latest of everything: the server reads the sample, its image and annotations from disk again and the page reloads what it shows (the view, color mode and legend choice stay)">Refresh</button>
+        <button id="refresh" title="Refresh: show the latest of everything: the server reads the sample, its image and annotations from disk again and the page reloads what it shows (the view, color mode and legend choice stay)">Refresh</button>
       </span>
     </div>
     <div class="mtrow">  <!-- the agent's box and, to its right, the image's (Image, Adjust) -->
     <div id="acts" class="float">
-      <button id="claudeBtn" hidden title="Ask your own agent (Claude Code, in its own terminal window), connected to the sample open here">Agent</button>
-      <select id="agentModel" hidden title="The model of the agent (Claude Code): each choice is the latest model of its family; Default: Claude Code's own setting. Claude Code opened from now on uses it">
-        <option value="">Default</option><option value="fable">Fable</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select>
+      <button id="claudeBtn" hidden title="Ask your own agent (Claude Code or Codex, in its own terminal window), connected to the sample open here">Agent</button>
+      <select id="agentModel" hidden title="The agent and its model: Claude Code (each choice the latest model of its family; Default: Claude Code's own setting) or Codex (the model of your own Codex settings). The agent opened from now on uses it">
+        <optgroup label="Claude Code"><option value="">Default</option><option value="fable">Fable</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></optgroup>
+        <optgroup label="Codex"><option value="codex">Codex</option></optgroup></select>
       <button id="priorBtn" disabled title="The tissue priors the agent's Review uses: the organ chosen from your annotation and its literature priors; edit them and the Review follows your version">Prior</button>
       <button id="plaus" disabled title="The agent reviews one part of the analysis (annotation, spatial organization, embedding, niches, compare, signaling): its advice, checked by the agent itself">Review</button>
-      <button id="report" disabled title="The annotation report the agent writes: method, composition, compartments, quality, open questions">Report</button>
       <div class="seg" id="reviewMode" title="How the agent's changes are taken. Manual: each waits for you in a review window (Accept or Dismiss). Auto: each is applied at once, without the window; Undo takes it back."><button data-m="manual">Manual</button><button data-m="auto">Auto</button></div>
       <span id="vinfo" hidden></span>
     </div>
     <div id="imgbox" class="float" hidden>
       <label id="imgWrap" hidden title="The image under the cells: the H&amp;E, the DAPI, a protein / IF stain… (each placed on the cells by its own registration)"><select id="imgSel"></select></label>
-      <button id="imgAdjBtn" title="Brightness and contrast of the image shown (a fluorescence image also its display range and gamma)">Adjust</button>
+      <button id="imgAdjBtn" title="Adjust: brightness and contrast of the image shown (a fluorescence image also its display range and gamma)">Adjust</button>
     </div>
     </div>
     </div>
-    <div id="alignbar" hidden><span id="alignmsg"></span></div>
+    <div id="alignbar" hidden><span id="alignmsg"></span>
+      <button id="alignGo" title="Align the image with the cells: automatically, or with the agent">Align…</button></div>
     </div>
     <div id="imgAdj" class="float" hidden>
       <div class="lh"><b id="iaTitle">Image</b><span class="spacer"></span><button class="ib" id="iaClose" title="Close">✕</button></div>
@@ -1110,7 +1117,7 @@ T and NK cells: CD3E|NKG7+ EPCAM-
       <span class="hint">The app alone (no agent): it tries its best placements, checks each over the whole tissue and applies the
         one whose cells sit on their nuclei; a minute or two per sample, one after the other. You see the result and can undo it.</span></div>
     <div class="acopt"><button id="acAgent">Align with Agent</button>
-      <span class="hint" id="acAgentHint">Your agent (Claude Code) looks at the candidate placements and picks one: for a slide with
+      <span class="hint" id="acAgentHint">Your agent looks at the candidate placements and picks one: for a slide with
         several sections, or a tissue whose orientation is hard to tell.</span></div>
     <div class="row"><span class="spacer"></span><button id="acCancel">Cancel</button></div>
   </div>
@@ -1185,13 +1192,13 @@ T and NK cells: CD3E|NKG7+ EPCAM-
   </div>
 </dialog>
 <dialog id="pcDlg" style="width:min(620px,95vw)">
-  <div class="dh"><svg class="ic" aria-hidden="true"><use href="#ic-sparkle"/></svg><b>Review Claude's change</b><span class="spacer"></span><span class="hint" id="pcPos"></span></div>
+  <div class="dh"><svg class="ic" aria-hidden="true"><use href="#ic-sparkle"/></svg><b>Review the agent's change</b><span class="spacer"></span><span class="hint" id="pcPos"></span></div>
   <div class="imbody" style="gap:8px">
     <div id="pcTitle" style="font-weight:600;font-size:14.5px"></div>
     <div class="hint" id="pcWhere"></div>
     <ul id="pcDetails" class="pclist"></ul>
     <div id="pcPreview"></div>
-    <div class="hint" id="pcHint">Nothing changes until you click Accept; Dismiss drops the change and tells Claude.</div>
+    <div class="hint" id="pcHint">Nothing changes until you click Accept; Dismiss drops the change and tells the agent.</div>
     <div class="progress" id="pcprog" hidden><div class="pbar"><i id="pcfill"></i></div><span id="pcstage" class="hint"></span></div>
     <div class="row" style="margin-top:4px"><span class="err" id="pcErr"></span><span class="hint" id="pcStatus"></span><span class="spacer"></span>
       <button id="pcShow" hidden title="Close this window for a moment and highlight these cells on the map">Show on map</button>
@@ -1393,7 +1400,7 @@ T and NK cells: CD3E|NKG7+ EPCAM-
       <div class="frow"><span>STAnnotator there</span><input type="text" id="rcCmd" placeholder="full path of its stagent command, e.g. ~/STAnnotator/.venv/bin/stagent"><span></span></div>
       <div class="frow"><span>Data folder there</span><input type="text" id="rcHome" placeholder="default: ~/stagent on the server"><span></span></div>
       <div class="hint" style="margin:6px 0">The server needs STAnnotator installed (README, "Working on a server") and an SSH login without a
-        password prompt (a key, or ssh-agent). The agent (Claude Code) runs on this computer; its tools run on the server.</div>
+        password prompt (a key, or ssh-agent). The agent (Claude Code or Codex) runs on this computer; its tools run on the server.</div>
     </div>
     <div class="row" style="margin-top:6px"><span class="hint" id="rcStatus"></span><span class="spacer"></span>
       <button id="rcTest">Test</button><button id="rcGo" class="primary">Connect</button></div>
@@ -1454,6 +1461,11 @@ T and NK cells: CD3E|NKG7+ EPCAM-
       <div class="hint">One row per cell: cell id, region, cell type, lineage, type levels, confidence, expression label,
         marker cluster, hand-labeled, niche, Leiden cluster, UMAP 1 and 2 (when computed) and the coordinates (um).</div>
       <div class="row"><span class="spacer"></span><button id="xpCsv" class="primary">Save CSV…</button></div></div>
+    <div class="clcard" id="xpReportCard"><b>Annotation report (Markdown)</b>
+      <div class="hint">The report the agent writes about this annotation: method, composition, compartments, quality and
+        open questions. Open it to read it, ask the agent to write or update it, and save it as a Markdown file.</div>
+      <div class="row"><span class="hint" id="xpReportInfo"></span><span class="spacer"></span>
+        <button id="xpReport" class="primary">Open report…</button></div></div>
     <div class="clcard" id="xpNbCard"><b>Analysis notebook (Jupyter)</b>
       <div class="hint">The code of every step with this annotation's parameters (data, placement on the image, annotation
         with its regions, priors and corrections, PCA / UMAP / Leiden, niches) and its results (tables, figures).
@@ -1606,10 +1618,11 @@ function decorate(b, name, only) {  // icon + label, or the icon only (the label
 const ICON_ONLY = { rmSample: "trash", rmProject: "trash", sessDel: "x", hdrShow: "chev-left", hdrHide: "chev-right", helpBtn: "help", bugBtn: "bug", slPrev: "chev-left", slNext: "chev-right",
   lgtoggle: "chev-up", rgtoggle: "chev-up", stepsFold: "chev-up", plclose: "x", emClose: "x", imClose: "x", rcClose: "x", clClose: "x", rpClose: "x",
   xpClose: "x", glClose: "x", anClose: "x", rvClose: "x", hpClose: "x", anCsv: "download", rpSave: "download", mkExport: "download",
-  fbUp: "arrow-up", fbHome: "home", rsClose: "x", hide: "cell", hideHE: "image", shotBtn: "camera" };
+  fbUp: "arrow-up", fbHome: "home", rsClose: "x", hide: "cell", hideHE: "image", shotBtn: "camera",
+  undo: "undo", refresh: "refresh", imgAdjBtn: "sliders" };
 const ICON_TEXT = { qfBtn: "play", importBtn: "import", clearAll: "trash", allSamples: "grid", connBtn: "monitor", 
   openMarkers: "list", openRef: "file", openEx: "file", annotate: "play", eRun: "play", eShow: "scatter", nRun: "play",
-  undo: "undo", refresh: "refresh", claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", report: "file", imgAdjBtn: "sliders", export: "share", reset: "trash",
+  claudeBtn: "sparkle", priorBtn: "list", plaus: "shield", xpReport: "file", export: "share", reset: "trash",
   draw: "pen", emLasso: "lasso", emClear: "x", emZoom: "target", send: "send",
   mkImport: "import", mkCheck: "check", mkSave: "save", mkDraft: "sparkle", mkOrganUse: "list", mkOrganAgent: "sparkle", mkClose: "check", imGo: "import",
   acAuto: "target", acAgent: "sparkle", hiImgPick: "folder", hiRegPick: "folder", hiGo: "import", refPick: "folder", exPick: "folder", refClose: "check", exClose: "check", rcTest: "check",
@@ -1784,11 +1797,53 @@ function iaSave(redraw) {  // the panel's values for this sample and image; a ne
   imgAdjSet(sample, img, a); iaLabels(); applyImgFilter();
   if (redraw) { clearTimeout(IA.t); IA.t = setTimeout(reloadImageTiles, 350); }
 }
-function imgAdjPlace() {  // to the right of the Regions panel (not over it), under the bars at the top of the map
-  const rp = $("regpanel"), shown = rp && !rp.hidden && rp.offsetWidth;
-  $("imgAdj").style.left = `${shown ? rp.offsetLeft + rp.offsetWidth + 8 : 10}px`;
+function imgAdjPlace() {  // under the bars at the top of the map, its right edge at theirs (the toolbar's, the image box's),
+  // narrower (330 down to 250 px) to keep clear of the Regions panel at its left; no room beside it (a narrow map):
+  // under the panel when it fits there, else over it
+  const box = $("imgAdj"), wrap = box.offsetParent; if (!wrap) return;
+  const w0 = wrap.getBoundingClientRect(), x0 = w0.left;
+  const end = (!$("imgbox").hidden ? $("imgbox") : $("tools")).getBoundingClientRect().right - x0;
+  const rp = $("regpanel"), shown = rp && !rp.hidden && rp.offsetWidth, r = shown ? rp.getBoundingClientRect() : null;
+  const from = shown ? r.right - x0 + 8 : 10;
+  box.style.top = "";
+  if (end - from >= 250 || !shown) {
+    const width = Math.round(Math.max(250, Math.min(330, end - from)));
+    box.style.width = `${width}px`; box.style.left = `${Math.max(10, Math.round(end - width))}px`;
+    return;
+  }
+  const width = Math.round(Math.max(250, Math.min(330, end - 10)));
+  box.style.width = `${width}px`; box.style.left = `${Math.max(10, Math.round(end - width))}px`;
+  const below = r.bottom - w0.top + 8;
+  if (below + box.offsetHeight <= wrap.clientHeight - 10) box.style.top = `${Math.round(below)}px`;
 }
-window.addEventListener("resize", () => { if (!$("imgAdj").hidden) imgAdjPlace(); });
+// placed again once the page has its new layout (the bars fitted again first): a resized window, the map, the bars or
+// the Regions panel changing size
+let imgAdjRaf = 0;
+function imgAdjSoon() {
+  if ($("imgAdj").hidden) return;
+  cancelAnimationFrame(imgAdjRaf);
+  imgAdjRaf = requestAnimationFrame(() => (imgAdjRaf = requestAnimationFrame(() => { if (!$("imgAdj").hidden) imgAdjPlace(); })));
+}
+window.addEventListener("resize", imgAdjSoon);
+{ const ro = new ResizeObserver(imgAdjSoon); ["viewerwrap", "maptop", "regpanel"].forEach((id) => ro.observe($(id))); }
+// the Regions panel (under the bars) and the cell type legend (at the bottom) share the map's height left under the
+// bars: the panel up to 38% of the map, the legend up to 45%, neither over the bars or each other while there is room
+// (on a short map the image's box on a row of its own was under the legend)
+function fitSidePanels() {
+  const wrap = $("viewerwrap"), top = $("maptop"), rp = $("regpanel"), lg = $("legend");
+  const H = wrap.clientHeight; if (!H) return;
+  const below = top.offsetTop + top.offsetHeight;  // (the bars' bottom)
+  const lgShown = !lg.hidden, rpShown = !rp.hidden;
+  const lgMin = !lgShown ? 0 : lg.classList.contains("collapsed") ? lg.querySelector(".lh").offsetHeight + 2 : 110;
+  rp.style.maxHeight = rpShown ? `${Math.round(Math.max(90, Math.min(0.38 * H, H - (below + 18) - 10 - (lgShown ? lgMin + 8 : 0))))}px` : "";
+  if (lgShown) {
+    const from = rpShown ? below + 18 + rp.offsetHeight : below;  // (the panel's top: --maptop + 18 px, maybe not set yet)
+    lg.style.maxHeight = `${Math.round(Math.max(lgMin || 60, Math.min(0.45 * H, H - 10 - (from + 8))))}px`;
+  }
+}
+{ const ro = new ResizeObserver(fitSidePanels); ["viewerwrap", "maptop", "regpanel"].forEach((id) => ro.observe($(id))); }
+new MutationObserver(fitSidePanels).observe($("legend"), { attributes: true, attributeFilter: ["hidden", "class"] });
+new MutationObserver(fitSidePanels).observe($("regpanel"), { attributes: true, attributeFilter: ["hidden", "class"] });
 $("imgAdjBtn").onclick = () => { if ($("imgAdj").hidden) openImgAdj(); else $("imgAdj").hidden = true; };
 $("iaClose").onclick = () => { $("imgAdj").hidden = true; };
 ["iaB", "iaC"].forEach((id) => ($(id).oninput = () => iaSave(false)));
@@ -2320,7 +2375,7 @@ function closeSession() {
   if (typeof PC !== "undefined" && PC.peek) { PC.peek = false; $("pcBack").hidden = true; }
   panelsWait(); $("cellcard").classList.remove("show");
   $("empty").style.display = "flex";
-  ["undo", "export", "send", "plaus", "report", "nRun", "eRun", "eShow"].forEach((b) => ($(b).disabled = true));
+  ["undo", "export", "send", "plaus", "nRun", "eRun", "eShow"].forEach((b) => ($(b).disabled = true));
   closeEmbedding(); st.emb = null; EM.selAll = null; EM.lassoRaw = null; setSelection(null); $("einfo").textContent = "Open or make an annotation first";
   st.niche = null; st.nicheSig = undefined; $("nicheinfo").textContent = "Open or make an annotation first";
   try { AN.by = {}; syncLast(); } catch (e) { /* before the analyses' code is set up */ }
@@ -2417,7 +2472,7 @@ async function openSession(sid) {
   if (st.sample && st.sample.sessions && st.sample.sessions.some((x) => x.session_id === sid)) store(`ann:${st.sample.sample_id}`, sid);  // reopened after a reload
   st.imageOnly = !!(st.sample && st.sample.image_only);  // before the legend and regions are drawn
   $("empty").style.display = "none";
-  ["undo", "export", "send", "plaus", "report", "nRun", "eRun"].forEach((b) => ($(b).disabled = false));
+  ["undo", "export", "send", "plaus", "nRun", "eRun"].forEach((b) => ($(b).disabled = false));
   syncKMode();
   $("carryWrap").style.visibility = "visible";
   $("input").disabled = false; $("composerhint").textContent = "Tip: refer to regions you drew by their name.";
@@ -2458,7 +2513,6 @@ async function openSession(sid) {
   if (stale()) return;
   if (st.placeholder) {  // not annotated yet: regions, the registration, the agent, Embed and Niche (NMF programs: expression
     // only); the other analyses need cell types
-    $("report").disabled = true;
     syncExport();  // the registration, cell positions and regions can be saved before any annotation
     $("anSave").disabled = true;
   }
@@ -2481,7 +2535,7 @@ function imageOnlyUI() {
   if (!on) $("tools").hidden = false;
   $("session").disabled = on;
   if (on) {
-    ["qfBtn", "sessDel", "sessRename", "anSave", "anLoad", "report", "plaus"].forEach((b) => ($(b).disabled = true));
+    ["qfBtn", "sessDel", "sessRename", "anSave", "anLoad", "plaus"].forEach((b) => ($(b).disabled = true));
     $("export").disabled = !st.sid;
   }
   $("composerhint").textContent = on ? "Tip: ask the agent about the tissue or to outline an area; regions you draw are named by you."
@@ -4297,6 +4351,7 @@ function renderScope(scope) {  // the Review panel for one part other than the a
   const s = sc.status, box = $("plitems"); box.textContent = "";
   const when = s.last_run ? s.last_run.time.slice(11, 16) : null;
   $("plnote").textContent = s.preparing ? `The agent is reviewing the ${sc.label.toLowerCase()}` + (s.n_drafts ? ` and checking its ${s.n_drafts} draft suggestion(s)` : "") + ". Only what holds up will be listed here."
+    : s.stopped ? "The agent stopped before finishing its review (its window was closed, or it was asked 30 minutes ago). Click Review to ask again."
     : sc.unavailable && !s.n_runs ? `Nothing to review yet: ${sc.unavailable}.`
     : when ? `Reviewed by the agent at ${when}: ${s.n_open} suggestion(s) kept after its own check` + (s.n_filtered ? `, ${s.n_filtered} dropped` : "") + "."
     : "Not reviewed yet: click Review and choose this part.";
@@ -4598,7 +4653,7 @@ async function openReviewChooser() {  // what the agent reviews: one part of the
   adv.scopes.forEach((x) => {
     const s = x.status, lab = document.createElement("label"); lab.className = "rvopt" + (x.unavailable ? " off" : "");
     const r = Object.assign(document.createElement("input"), { type: "radio", name: "rvScope", value: x.scope, disabled: !!x.unavailable, checked: x.scope === pick });
-    const st_ = s.preparing ? "the agent is reviewing it now" : s.last_run ? `reviewed ${s.last_run.time.slice(5, 16).replace("T", " ")} · ${s.n_open} open, ${s.n_filtered} dropped after checking` : "";
+    const st_ = s.preparing ? "the agent is reviewing it now" : s.stopped ? "the agent stopped before finishing: ask again" : s.last_run ? `reviewed ${s.last_run.time.slice(5, 16).replace("T", " ")} · ${s.n_open} open, ${s.n_filtered} dropped after checking` : "";
     lab.append(r, Object.assign(document.createElement("b"), { textContent: x.label }),
       Object.assign(document.createElement("span"), { className: "hint", textContent: x.unavailable ? `Not yet: ${x.unavailable}` : x.what }),
       Object.assign(document.createElement("span"), { className: "rvst", textContent: st_ }));
@@ -4618,7 +4673,7 @@ $("rvGo").onclick = async () => {
 };
 async function askClaudeReview(scope = "annotation") {  // the agent reviews one part; the panel follows its checked advice
   if (!st.desktop && !st.chatAvailable) return;
-  const r = await post("/api/claude/review", { session: st.sid, scope });
+  const r = await agentPost("/api/claude/review", { session: st.sid, scope });
   if (!r.needed) return;
   if (r.message && st.chatAvailable) { $("input").value = r.message; send(); }
   else if (r.claude_code) toast((r.claude_code.reused ? "The agent is reviewing" : "The agent is opening to review") + (scope === "annotation" && r.unchecked ? " the candidates on the H&E" : ` the ${scope}`), 5000);
@@ -4698,7 +4753,10 @@ function duration(s) {  // as timing.words on the server
   const m = Math.max(1, Math.round(s / 60));
   return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h` + (m % 60 ? ` ${m % 60} min` : "");
 }
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const clock = (s) => {  // m:ss, h:mm:ss from an hour
+  s = Math.max(0, Math.floor(s)); const two = (n) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+};
 function jobTime(j) {  // " · 1:20 of about 4 min" after a running job's stage
   if (j.elapsed_s == null || j.done) return "";
   return ` · ${clock(j.elapsed_s)}` + (j.estimate_s ? ` of ${duration(j.estimate_s)}` : "");
@@ -4874,7 +4932,7 @@ const rfRound = () => (RF.state && RF.state.rounds.length ? RF.state.rounds[RF.s
 // the middle of the screen, over everything, until it ends; then a message. Doing something else meanwhile (e.g.
 // importing regions) changed the annotation under the round.
 const BUSY = { kind: null, t0: 0, timer: null, sid: null, n: null, polling: false, asked: false };
-const busyClock = () => { const s = Math.round((Date.now() - BUSY.t0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const busyClock = () => clock(Math.round((Date.now() - BUSY.t0) / 1000));
 function busyShow(kind, title, text) {
   BUSY.kind = kind; BUSY.t0 = Date.now(); BUSY.polling = false;
   $("busyTitle").textContent = title; $("busyText").textContent = text; $("busyStage").textContent = "";
@@ -4902,9 +4960,9 @@ async function busyTick() {
   if (kind === "prepare") { $("busyStage").textContent = busyClock(); return; }
   // the agent: until its proposal arrives (asked of the server, not of the window)
   const waited = (Date.now() - BUSY.t0) / 1000;
-  $("busyStage").textContent = `waiting ${busyClock()}` + (waited > RF_WAIT_S ? " · no proposal after 10 minutes: look at the Claude Code window " +
-    "(an error there: no internet, not logged in, its limit reached), then Stop waiting and click Agent review again" : "");
-  $("busyStop").hidden = waited <= RF_WAIT_S; setLabel($("busyStop"), "Stop waiting");
+  $("busyStage").textContent = `waiting ${busyClock()}` + (waited > RF_WAIT_S ? ` · no proposal after 10 minutes: look at the ${agentName()} window ` +
+    "(an error there: no internet, not logged in, its limit reached), then Cancel and click Agent review again" : "");
+  $("busyStop").hidden = false; setLabel($("busyStop"), "Cancel");  // (at any time: the agent is stopped too)
   if (!BUSY.asked || BUSY.polling || Math.round(waited) % 3) return;  // (asked: the request reached the server)
   BUSY.polling = true;
   try {
@@ -4921,13 +4979,25 @@ function busyAgent(asked = false, waitedS = 0) {  // waitedS: how long the agent
   const rd = rfRound(); BUSY.sid = RF.sid; BUSY.asked = asked;
   busyShow("agent", `The agent is reviewing round ${rd ? rd.n : ""}`,
            "Its edits and findings appear in the Refine window when it is done (a few minutes). You can follow it in " +
-           (st.desktop ? "its Claude Code window." : "the chat column."));
+           (st.desktop ? `its ${agentName()} window.` : "the chat column.") + " Cancel stops the agent.");
   if (waitedS > 0) { BUSY.t0 = Date.now() - waitedS * 1000; busyTick(); }  // (reopened: the 10 minutes count from the request)
 }
 $("busyDlg").addEventListener("cancel", (e) => e.preventDefault());  // (Esc does not close it)
-$("busyStop").onclick = () => {
+$("busyStop").onclick = async () => {
   if (BUSY.kind === "annotate") { const ps = $("annotate").nextElementSibling; if (ps && ps.classList.contains("pstop")) ps.click(); return; }
-  busyHide("Stopped waiting: the agent may still answer; its proposal then appears in the Refine window");
+  // Cancel: the round no longer waits and the agent is stopped (the app ends the agent it opened; working on a
+  // server, the app on this computer does, where the agent runs); a proposal it still sends is refused
+  const sid = BUSY.sid;
+  RF.cancelled = RF.asking;  // (an ask still on its way: rfHanded keeps it cancelled)
+  busyHide();
+  try {
+    const r = await post(`/api/s/${sid}/refine/cancel`, {});
+    let ended = r ? r.ended : null;
+    if (r && r.agent_here === false && native() && native().close_claude) ended = await closeLocalAgent(r.agent);  // (on a server the app here ends it)
+    toast(ended > 0 ? "Cancelled: the agent was stopped. Agent review asks it again."
+      : ended === 0 ? "Cancelled: no proposal is taken now (the agent had not started or its window was already closed). Agent review asks again."
+      : "Cancelled: no proposal is taken now. Agent review asks again.", 6000);
+  } catch (e) { toast(`Could not cancel: ${e.message}`, 6000); }
   rfPoll();
 };
 async function rfOpen(from) {
@@ -4978,7 +5048,7 @@ async function rfPoll() {
 const RF_WAIT_S = 600;
 function rfWaitText(r) {  // the agent asked and no proposal yet; long after, it most likely stopped on an error
   if (!r || !r.awaiting) return "";
-  return r.waited_s > RF_WAIT_S ? "No proposal after 10 minutes. Look at the Claude Code window: it shows an error there " +
+  return r.waited_s > RF_WAIT_S ? `No proposal after 10 minutes. Look at the ${agentName()} window: it shows an error there ` +
     "(no internet, not logged in, its limit reached) or is still working. Then click Agent review again."
     : "The agent is reviewing (a few minutes)…";
 }
@@ -4988,7 +5058,7 @@ function rfEditText(e) {
   const t = `<b>${rfEsc(e.type)}</b>`;
   return { add_marker: `add ${rfEsc(e.marker)} to ${t}`, remove_marker: `remove ${rfEsc(e.marker)} from ${t}`,
            set_markers: `markers of ${t}: ${rfEsc(e.markers)}`, add_type: `add the type ${t}${e.parent ? ` under ${rfEsc(e.parent)}` : " (top level)"}: ${rfEsc(e.markers)}`,
-           remove_type: `remove the type ${t}`, rename_type: `rename ${t} to <b>${rfEsc(e.new_name)}</b>`,
+           remove_type: `remove the type ${t}`, rename_type: `rename ${t} to <b>${rfEsc(e.new_name)}</b>` + (e.markers ? `, markers: ${rfEsc(e.markers)}` : ""),
            move_type: `move ${t} under ${e.parent ? rfEsc(e.parent) : "the top level"}` }[e.kind] || rfEsc(JSON.stringify(e));
 }
 function rfRender() {
@@ -5135,7 +5205,10 @@ function rfRender() {
   const applied = prev && prev.decision === "accepted" ? `Round ${prev.n}: ${prev.accepted.length} edit${prev.accepted.length === 1 ? "" : "s"} applied (${prev.accepted.join(", ")}). ` : "";
   eb.querySelectorAll("details").forEach((d, i) => { d.dataset.k = d.dataset.k || `d${i}`; if (opened.has(d.dataset.k)) d.open = true; });
   eb.scrollTop = keepTop;  // (a redraw keeps the place the user scrolled to)
-  $("rfEditsHint").textContent = !P ? applied + (r.awaiting || rd.messages.some((m) => m.from === "user") ? "The agent is reviewing this round…" : "This round has not been sent to the agent yet: click Agent review.")
+  $("rfEditsHint").textContent = !P ? applied + (r.awaiting ? "The agent is reviewing this round…"
+    : rd.cancelled_t && rd.cancelled_t >= (rd.asked_t || 0) ? "Cancelled: click Agent review to ask the agent again."
+    : rd.asked ? "The agent answered without edits (see its message): write to it, or click Agent review."
+    : "This round has not been sent to the agent yet: click Agent review.")
     : !P.edits.length ? "The agent proposes no edit (see its message)." : rd.decision === "accepted" ? `Accepted: ${rd.accepted.join(", ")}` :
     rd.decision === "dismissed" ? "Dismissed: write to the agent and ask again" : (P.check || []).length ? `The edited list: ${P.check.slice(0, 3).join("; ")}` : "Untick what you do not want, then Accept.";
   $("rfAccept").hidden = !(P && P.edits.length && !rd.decision);
@@ -5155,7 +5228,33 @@ $("rfPrior").onclick = async () => {  // the Prior window, on the organ chosen h
   try { await prLoad(rfOrgan()); } catch (e) { $("rfErr").textContent = e.message; return; }
   $("prDlg").showModal(); prShow(PR.view);
 };
-function rfHanded(r) {  // the request went to the agent: Claude Code (desktop) or the server viewer's chat
+async function agentPost(path, data) {  // a request the agent is asked to do: with the agent chosen; when the other agent
+  // is still at the same task, say so: wait (nothing sent), or ask anyway (it stopped)
+  try { return await post(path, { ...data, agent: st.agent }); }
+  catch (e) {
+    const busy = e.body && e.body.agent_busy;
+    if (!busy) throw e;
+    const go = confirm(`${busy.name} is still ${busy.label} (asked ${busy.minutes} min ago).\n\nTo avoid conflicting changes, ` +
+      `wait until it is done` + (busy.cancel ? ", or Cancel it first in the waiting window" : "") +
+      `.\n\nOK: ask ${busy.asking} anyway (only if ${busy.name} has stopped). Cancel: wait.`);
+    if (!go) throw Object.assign(new Error(`Waiting for ${busy.name} to finish`), { waiting: true });
+    return await post(path, { ...data, agent: st.agent, force: true });
+  }
+}
+async function closeLocalAgent(agent) {  // working on a server: the app on this computer ends the agent the review was
+  // asked of (agent: as the server recorded it; else the one this page asked)
+  // returns how many it ended (null: not known)
+  try { const d = await native().close_claude(agent || RF.askedAgent || st.agent); return Array.isArray(d) ? d.length : null; }
+  catch (e) { try { await native().close_claude(); } catch (e2) { /* (closed already) */ } return null; }  // (an app here from before: both)
+}
+function rfHanded(r, token) {  // the request went to the agent: Claude Code (desktop) or the server viewer's chat
+  if (token && RF.cancelled === token) {  // Cancel was clicked while the request was on its way: it stays cancelled
+    // (it reached the server after the Cancel; working on a server, the app here may have opened the agent already)
+    post(`/api/s/${RF.sid}/refine/cancel`, {}).then((c) => {
+      if (c && c.agent_here === false && native() && native().close_claude) closeLocalAgent(c.agent);
+    }).catch(() => {});
+    return;
+  }
   if (r.message && st.chatAvailable) { $("input").value = r.message; send(); }
   else if (r.claude_code) toast(r.claude_code.reused ? "Sent to the agent; its proposal appears here" : "The agent is opening; its proposal appears here", 5000);
   $("rfWait").textContent = "The agent is reviewing (a few minutes)…";
@@ -5165,7 +5264,8 @@ function rfHanded(r) {  // the request went to the agent: Claude Code (desktop) 
 $("rfAsk").onclick = async () => {
   $("rfErr").textContent = "";
   busyAgent();  // (at once: nothing else meanwhile)
-  try { const r = await post(`/api/s/${RF.sid}/refine/ask`, { organ: rfOrgan(), message: $("rfText").value.trim() }); $("rfText").value = ""; rfHanded(r); rfPoll(); }
+  const token = RF.asking = (RF.asking || 0) + 1;
+  try { const r = await agentPost(`/api/s/${RF.sid}/refine/ask`, { organ: rfOrgan(), message: $("rfText").value.trim() }); $("rfText").value = ""; RF.askedAgent = st.agent; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };
 $("rfSend").onclick = async () => {
@@ -5174,7 +5274,8 @@ $("rfSend").onclick = async () => {
   if (!rd || (!rd.proposal && !rd.messages.length)) { $("rfAsk").click(); return; }  // the first request of the round
   $("rfErr").textContent = "";
   busyAgent();
-  try { const r = await post(`/api/s/${RF.sid}/refine/message`, { text }); $("rfText").value = ""; rfHanded(r); rfPoll(); }
+  const token = RF.asking = (RF.asking || 0) + 1;
+  try { const r = await agentPost(`/api/s/${RF.sid}/refine/message`, { text }); $("rfText").value = ""; RF.askedAgent = st.agent; rfHanded(r, token); rfPoll(); }
   catch (e) { busyHide(); $("rfErr").textContent = e.message; }
 };
 $("rfAccept").onclick = async () => {
@@ -5675,7 +5776,7 @@ async function afterPlacement(msg) {  // the sample's image or cell positions ch
 async function alignWith(ids, again) {  // again: the image is already placed (Align again)
   if (alignBusy()) { toast("An alignment is running: wait for it to end", 5000); return; }
   try {
-    const r = await post("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid, again: !!again });
+    const r = await agentPost("/api/claude/align", { sample: ids[0], samples: ids, session: st.sid, again: !!again });
     if (r.message && st.chatAvailable) { $("imDlg").close(); $("input").value = r.message; send(); }
     else if (r.claude_code) toast((ids.length > 1 ? `The agent aligns ${ids.length} samples, one after the other` : r.claude_code.reused ? "The agent is aligning the image" : "The agent is opening to align the image") +
       (st.reviewMode === "auto" ? "; each alignment is applied when done" : "; you accept each alignment in its review window"), 8000);
@@ -5755,8 +5856,8 @@ function openAlignChoice(again) {  // Steps → Image → Align: the samples to 
     box.append(lab);
   });
   $("acAgent").dataset.agent = agent ? "1" : "";
-  $("acAgentHint").textContent = agent ? "Your agent (Claude Code) looks at the candidate placements and picks one: for a slide with several sections, or a tissue whose orientation is hard to tell."
-    : "Needs the agent (Claude Code), which is not available here.";
+  $("acAgentHint").textContent = agent ? `Your agent (${agentName()}) looks at the candidate placements and picks one: for a slide with several sections, or a tissue whose orientation is hard to tell.`
+    : `Needs the agent (${agentName()}), which is not available here.`;
   syncAc(); $("acDlg").showModal();
 }
 function acChosen() {
@@ -6002,8 +6103,9 @@ function alignBar() {  // an image waits for its alignment
   const s = st.sample;
   $("alignbar").hidden = !(s && s.image_pending);
   if (s && s.image_pending) { $("alignmsg").textContent = `${s.image_pending_kind || "H&E"} image not aligned yet`;
-    $("alignbar").title = "This sample's image is not aligned yet: the cells are shown on a blank background until it is aligned (Steps → Image → Align, or a registration file)"; }
+    $("alignbar").title = "This sample's image is not aligned yet: the cells are shown on a blank background until it is aligned (Align…, Steps → Image → Align, or a registration file)"; }
 }
+$("alignGo").onclick = () => openAlignChoice();
 async function importSample() {  // returns true when the sample was imported
   if (imKind() === "xenium" && st.imXPending) await st.imXPending;  // the fields were just edited: their check first
   if (isFlat() && st.imFPending) await st.imFPending;
@@ -6201,7 +6303,7 @@ const HELP = `
 <li><b>Local</b> (beside Export; <b>Remote</b> while on a server): work on a server over SSH instead.<ul>
   <li>The data and the computation stay on the server.</li>
   <li>Choose… browses the server's files; Save and Export download to this computer.</li>
-  <li>The agent (Claude Code) opens here, with its tools on the server.</li>
+  <li>The agent (Claude Code or Codex) opens here, with its tools on the server.</li>
   <li>The server needs STAnnotator installed and an SSH login without a password prompt.</li></ul></li></ul>
 
 <h3>Map</h3><ul>
@@ -6294,7 +6396,7 @@ const HELP = `
     agent by itself (its top says which edits the round before applied); <b>Dismiss edits</b> or <b>Stop refining</b>
     end it.</li>
   <li>the agent needs the internet (offline the window says so and nothing is sent; the round itself is made
-    offline); no proposal after 10 minutes: the Claude Code window shows why.</li></ul></li></ul>
+    offline); no proposal after 10 minutes: the agent's window shows why.</li></ul></li></ul>
 
 <h3>Embedding</h3><ul>
 <li><b>Run PCA + UMAP</b> computes PCA, UMAP and Leiden clusters from the expression.<ul>
@@ -6308,7 +6410,7 @@ const HELP = `
   <li><b>Show on map</b> zooms the map to them; <b>Clear</b> ends the selection.</li></ul></li>
 <li>Color by <b>Leiden clusters</b> shows the clusters on the map.</li></ul>
 
-<h3>Review and Report</h3><ul>
+<h3>Review and the report</h3><ul>
 <li><b>Review</b> (bar on the map): choose what the agent reviews.<ul>
   <li><b>Annotation</b>: the computed checks of markers and out-of-place cells, judged on the H&amp;E, and advice on
     the cell types.</li>
@@ -6321,7 +6423,7 @@ const HELP = `
   <li>One click acts on an item: add a region or a prior, name the niches, color the map, or put suggested settings
     in a tab.</li>
   <li>The panel's menu switches between the parts; <b>solve</b> hides a computed check.</li></ul></li>
-<li><b>Report</b>: the agent writes the annotation report; <b>Save…</b> keeps it as a Markdown file.</li></ul>
+<li><b>Export</b> › <b>Open report…</b>: the agent writes the annotation report; <b>Save…</b> keeps it as a Markdown file.</li></ul>
 
 <h3>Niche</h3><ul>
 <li>Set the identity, k and number of niches, then <b>Run niches</b>.<ul>
@@ -6409,8 +6511,7 @@ const HELP = `
   <li>the regions as GeoJSON (the image's pixels, as QuPath writes annotations);</li>
   <li>or the whole analysis as a Jupyter notebook that runs without this app (code with this annotation's
     parameters, and its results; the last trajectory too).</li></ul></li>
-<li><b>Agent</b> (bar on the map) opens your own Claude Code, connected to this app. <b>Undo</b> and
-  <b>Report</b> are there too.</li>
+<li><b>Agent</b> (bar on the map) opens your own agent (Claude Code or Codex: the choice beside it), connected to this app. <b>Undo</b> is on the map's toolbar.</li>
 <li>Something went wrong? The bug icon (top right, between <b>?</b> and <b>›</b>):<ul>
   <li>describe the bug in a few words, and add up to 3 screenshots if they help (choose, drop or paste them);</li>
   <li>the report adds your conversations with the agent, its tool calls and proposals, the analyses you ran (their
@@ -6419,20 +6520,20 @@ const HELP = `
   <li><b>Upload to the developers</b> sends it to their Google Drive folder (run from source, the app asks once for the
     upload link they gave you), or <b>Save to file…</b> keeps it on this computer to send yourself.</li></ul></li></ul>`;
 const AGENT = `
-<p class="hint">The agent is your own Claude Code, connected to this app. It works through the app's tools: it reads
+<p class="hint">The agent is your own Claude Code or Codex (the choice beside <b>Agent</b>), connected to this app. It works through the app's tools: it reads
 the numbers they compute and the H&amp;E views they draw, and it never invents a cell type, a region or a number.
 Anything that would change your data opens here in a review window first and is applied only when you click
 <b>Accept</b>.</p>
 
 <h3>Start</h3><ul>
-<li><b>Agent</b> (bar on the map) opens Claude Code in its own window, already on the sample and annotation you
+<li><b>Agent</b> (bar on the map) opens the agent in its own window, already on the sample and annotation you
   are looking at. Type in plain words, in any language.</li>
 <li>Other doors to the agent:<ul>
   <li><b>Ask Agent</b> in a result window (DE genes, top genes, signaling, trajectory) sends that result to it.</li>
   <li><b>Review</b> (bar on the map): the agent reviews one part of the analysis.</li>
-  <li><b>Report → Ask Agent to write it</b>; in <b>Markers…</b>, <b>Refine with the agent</b>.</li></ul></li>
+  <li><b>Export › Open report… → Ask Agent to write it</b>; in <b>Markers…</b>, <b>Refine with the agent</b>.</li></ul></li>
 <li>What comes back:<ul>
-  <li>An answer in Claude Code, with the numbers the tools computed (cells, shares, genes, p-values).</li>
+  <li>An answer in the agent's window, with the numbers the tools computed (cells, shares, genes, p-values).</li>
   <li>Figures it looked at (H&amp;E crops, maps, UMAPs), which it describes and can show you.</li>
   <li>A <b>review window</b> in the app for every change: what it does, how many cells, a preview on the map;
     <b>Accept</b> applies it as a new version, <b>Dismiss</b> drops it; while it is applied a bar shows its progress (what
@@ -6511,17 +6612,17 @@ Anything that would change your data opens here in a review window first and is 
   types the model confuses, and what to do about them.</li></ul>
 
 <h3>Reports and export</h3><ul>
-<li>“Write the annotation report”: under <b>Report</b>, to read or save as Markdown.</li>
+<li>“Write the annotation report”: under <b>Export</b> › <b>Open report…</b>, to read or save as Markdown.</li>
 <li>“Export the cell table”, “export a notebook”: files in the data folder, as <b>Export</b> writes them.</li>
 <li>“Anything interesting in this tissue?”: hypotheses with the numbers behind them, and how to test them here.</li></ul>
 
 <h3>Good to know</h3><ul>
 <li>Name things as the app does: region names, cell type names, slice names; it asks when something is unclear.</li>
-<li>Large steps take time (an alignment or a review: a few minutes); <kbd>Esc</kbd> in Claude Code stops it.</li>
-<li>While Claude Code's window is open, <b>Agent</b> goes back to the same conversation. After you close it, the
+<li>Large steps take time (an alignment or a review: a few minutes); <kbd>Esc</kbd> in the agent's window stops it.</li>
+<li>While the agent's window is open, <b>Agent</b> goes back to the same conversation. After you close it, the
   next <b>Agent</b> starts a new one from what the app shows: your annotation, priors, regions and versions stay in
   the app.</li>
-<li>The agent uses your own Claude account. Your images and expression data stay on your computer (or server); the
+<li>The agent uses your own account (Claude, or ChatGPT for Codex). Your images and expression data stay on your computer (or server); the
   agent reads only what the tools return.</li></ul>
 `;
 const METHODS = `
@@ -6771,7 +6872,8 @@ async function showAbout() {
       (d.data_folder_source === "environment" ? `<div class="hint">Set by the STAGENT_HOME environment variable.</div>` : "") +
       (d.data_folder_next && d.data_folder_next !== d.data_folder ? `<div class="hint">From the next start: <code>${esc(d.data_folder_next)}</code> (close and reopen the app).</div>` : "") +
       `<div class="hint" id="hpDataMsg"></div>`], ["Samples / annotations", `${d.n_samples} / ${d.n_annotations} · ${d.data_size_mb} MB`],
-    ["Claude Code", d.claude_code ? `<span class="ok">found</span> · ${esc(d.claude_code)}` : `<span class="bad">not found</span>: install Claude Code, then click Agent`],
+    ...[["claude", "Claude Code", d.claude_code], ["codex", "Codex", d.codex]].map(([k, name, path]) => [name + (d.agent === k ? " (the agent chosen)" : ""),
+      path ? `<span class="ok">found</span> · ${esc(path)}` : `<span class="${d.agent === k ? "bad" : ""}">not found</span>` + (d.agent === k ? `: install ${name}, then click Agent` : "")]),
     ["Agent connection", cc.seen ? `<span class="${cc.running ? "ok" : ""}">last used the tools ${esc(cc.last)}</span>` + (cc.running ? " (still open)" : " (closed since)") : `<span class="bad">not yet</span>: click Agent and ask something`],
     ["Agent workspace", esc(d.claude_workspace)],
     ["Libraries", Object.entries(d.libraries).map(([k, v]) => `${k} ${v || "–"}`).join(" · ")]];
@@ -7179,42 +7281,63 @@ $("clearAll").onclick = async () => {
     const r = await post("/api/samples/clear", {});
     // the agent (Claude Code) goes too: on this computer the server closed it; working on a server, the app here does
     if (st.remote && native() && native().close_claude) { try { await native().close_claude(); } catch (e) { /* (already closed) */ } }
-    toast(`Removed ${r.deleted_samples} sample(s) and ${r.deleted_sessions} annotation(s); the agent (Claude Code) was closed`, 4000);
+    toast(`Removed ${r.deleted_samples} sample(s) and ${r.deleted_sessions} annotation(s); the agent (${agentName()}) was closed`, 4000);
     setTimeout(() => location.reload(), 900);
   } catch (e) { toast(e.message, 7000); }
 };
 
-// ---------------- Claude Code (the user's own, in a terminal window: Terminal on macOS, a console on Windows) ----------------
-async function syncModel() {  // the agent's model, kept where Claude Code runs (this computer; the server for its chat box)
+// ---------------- the agent: the user's own Claude Code or Codex, in a terminal window (Terminal on macOS, a console on Windows) ----------------
+const agentName = () => st.agentName || "Claude Code";
+const agentStatus = async () => (st.remote ? await native().claude_status() : await api("/api/claude/status"));
+async function syncModel() {  // the agent and its model, kept where the agent runs (this computer; the server for its chat box)
   const sel = $("agentModel");
-  // working on a server, the app on this computer keeps the model: an app older than the server cannot (until updated)
+  // working on a server, the app on this computer keeps them: an app older than the server cannot (until updated)
   const appCan = !st.remote || !!(native() && typeof native().claude_model === "function");
   sel.hidden = !(st.desktop || st.chatAvailable) || !appCan;
-  if (sel.hidden) return;
-  try { sel.value = (st.remote ? await native().claude_model() : await api("/api/claude/status")).model || ""; } catch (e) { /* (older server) */ }
+  try {
+    const r = st.remote && appCan ? await native().claude_model() : await api("/api/claude/status");
+    st.agent = r.agent || "claude"; st.agentName = st.agent === "codex" ? "Codex" : "Claude Code";
+    // working on a server the agent runs on this computer: an app here from before Codex (it does not say its agent)
+    // cannot open Codex until it is updated
+    const codexOK = !(st.remote && r.agent === undefined), opt = sel.querySelector('option[value="codex"]');
+    opt.disabled = !codexOK;  // (its name only: the box is as wide as its longest choice; why, in the box's hover text)
+    sel.title = sel.dataset.title = sel.dataset.title || sel.title;
+    if (!codexOK) sel.title += " — Codex is greyed out: working on a server, the agent runs on this computer, and the STAnnotator here is older than Codex support (0.2.66). Update it, then choose Codex.";
+    if (!sel.hidden) sel.value = st.agent === "codex" ? "codex" : (r.model || "");
+  } catch (e) { /* (older server) */ }
 }
 $("agentModel").onchange = async (e) => {
-  const m = e.target.value, name = m ? e.target.selectedOptions[0].textContent : "Claude Code's default";
+  const v = e.target.value, codex = v === "codex", m = codex ? "" : v;
+  const name = codex ? "Codex" : m ? `Claude Code with ${e.target.selectedOptions[0].textContent}` : "Claude Code (its default model)";
   if (st.remote && !(native() && typeof native().claude_model === "function")) { syncModel(); return; }
+  const was = st.agent;
   try {
-    const r = st.remote ? await native().claude_model(m) : await post("/api/claude/model", { model: m });
+    const r = st.remote ? await native().claude_model(m, codex ? "codex" : "claude") : await post("/api/claude/model", { model: m, agent: codex ? "codex" : "claude" });
     if (r && r.error) throw new Error(r.error);
-  } catch (err) { toast(err.message, 6000); syncModel(); return; }
-  toast(st.desktop ? `The agent uses ${name} from the next time Claude Code opens (in one open now: type /model ${m || "default"})`
-                   : `The chat uses ${name} from your next message`, 7000);
+  } catch (err) {
+    toast(/argument|parameter/i.test(err.message) ? "Working on a server, the agent runs on this computer, and the STAnnotator here is older than Codex support (0.2.66): update it (About → Update), then choose Codex" : err.message, 9000);
+    syncModel(); return;
+  }
+  await syncModel();
+  const other = was && was !== st.agent;
+  toast(!st.desktop ? `The chat uses ${name} from your next message` + (other ? ` (${st.agentName}'s own conversation)` : "")
+    : other ? `The agent is ${name} from the next time you click Agent (a new conversation; a window of the other agent stays as it is)`
+    : codex ? "The agent is Codex" : `The agent uses ${name} from the next time Claude Code opens (in one open now: type /model ${m || "default"})`, 7000);
 };
 async function openClaudeCode() {
   try {
-    const s = st.remote ? await native().claude_status() : await api("/api/claude/status");
-    if (s.platform === "Darwin" && !s.claude_code) {
-      $("clMsg").textContent = "Claude Code was not found on this computer. Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a terminal, then click Agent again.";
+    const s = await agentStatus();
+    st.agent = s.agent || "claude"; st.agentName = s.agent_name || agentName();
+    if (s.platform === "Darwin" && !(s.agent_path || s.claude_code)) {
+      $("clMsg").textContent = `${agentName()} was not found on this computer. ${s.install || "Install it, log in once in a terminal"}, then click Agent again (or choose the other agent beside Agent).`;
       $("clCmd").hidden = true; $("clDlg").showModal(); return;
     }
     const r = await post("/api/claude/code", { sample: st.sample && st.sample.sample_id, session: st.sid });
-    if (r.opened) { toast(r.continued ? "The agent (Claude Code) is reopening with your request, continuing the same conversation"
-      : r.reused ? (r.console ? "The agent (Claude Code) is already open in its console window" : "The agent (Claude Code) is open in Terminal (brought to the front)")
-      : "The agent (Claude Code) is opening in its own window, connected to this sample", 4000); return; }
-    $("clMsg").textContent = "Run this in a terminal to start Claude Code connected to this app:";
+    const n = agentName();
+    if (r.opened) { toast(r.continued ? `The agent (${n}) is reopening with your request, continuing the same conversation`
+      : r.reused ? (r.console ? `The agent (${n}) is already open in its console window` : `The agent (${n}) is open in Terminal (brought to the front)`)
+      : `The agent (${n}) is opening in its own window, connected to this sample`, 4000); return; }
+    $("clMsg").textContent = `Run this in a terminal to start ${n} connected to this app:`;
     $("clCmd").textContent = r.command; $("clCmd").hidden = false; $("clDlg").showModal();
   } catch (e) { toast(e.message, 6000); }
 }
@@ -7414,7 +7537,7 @@ function showProposal(r, n) {
   const where = [r.sample_id ? `Sample ${smp ? sampleName(smp) : r.sample_id}` : "",
                  r.session_id ? `annotation ${r.session_id}${r.version ? ` (v${r.version})` : ""}` : ""].filter(Boolean).join(" · ");
   const other = r.session_id && st.sid && r.session_id !== st.sid ? " (not the annotation open now)" : "";
-  $("pcWhere").textContent = `Proposed by Claude${r.via && r.via !== "app" ? ` in ${r.via}` : ""}` + (where ? ` · ${where}${other}` : "");
+  $("pcWhere").textContent = `Proposed by the agent${r.via && r.via !== "app" ? ` in ${r.via}` : ""}` + (where ? ` · ${where}${other}` : "");
   $("pcDetails").innerHTML = (r.details || []).map((d) => `<li>${pcEsc(d)}</li>`).join("");
   const pv = r.preview;
   $("pcShow").hidden = !(pv && pv.kind === "cells");
@@ -7433,7 +7556,7 @@ function showProposal(r, n) {
   const loc = r.tool === "apply_alignment" && r.advise === "local_registration";
   $("pcAccept").hidden = loc; $("pcLocal").hidden = $("pcAnyway").hidden = !loc;
   $("pcHint").textContent = loc ? "Do local registration: the alignment, then the cells moved onto their nuclei where the tissue shifted (measured over the whole tissue, about a minute). Align anyway: the alignment only. Dismiss drops it and tells Claude."
-                                : "Nothing changes until you click Accept; Dismiss drops the change and tells Claude.";
+                                : "Nothing changes until you click Accept; Dismiss drops the change and tells the agent.";
   ["pcAccept", "pcLocal", "pcAnyway", "pcDismiss"].forEach((b) => ($(b).disabled = false)); $("pcDismiss").textContent = "Dismiss";
   if (!$("pcDlg").open) $("pcDlg").showModal();
 }
@@ -7801,8 +7924,8 @@ $("mkOrganAgent").onclick = async () => {  // the list in the editor refined by 
     if (r.message && st.chatAvailable) {  // the server viewer: its own drafting, with the request as instructions
       $("mkInstr").value = r.message; $("mkRevise").checked = !!r.revise; $("mkDraft").click();
     } else if (r.claude_code) {
-      $("mkOrganMsg").textContent = text ? "The agent is refining your list in Claude Code; when it is saved (as …_refined), choose it under “load a list…”."
-        : "The agent is drafting the list in Claude Code; when it is saved, choose it under “load a list…”.";
+      $("mkOrganMsg").textContent = text ? `The agent is refining your list in ${agentName()}; when it is saved (as …_refined), choose it under “load a list…”.`
+        : `The agent is drafting the list in ${agentName()}; when it is saved, choose it under “load a list…”.`;
       toast(r.claude_code.reused ? "Sent to the agent" : "The agent is opening", 4000);
     }
   } catch (e) { toast(e.message, 6000); }
@@ -9311,7 +9434,7 @@ $("anAsk").onclick = async () => {
   try {
     const r = await post("/api/claude/analysis", { session: st.sid, request: AN.req });
     if (r.message && st.chatAvailable) { $("anDlg").close(); $("input").value = r.message; send(); }
-    else if (r.claude_code) toast(r.claude_code.reused ? "Asked the agent; its answer appears in Claude Code" : "The agent is opening to look at this result", 5000);
+    else if (r.claude_code) toast(r.claude_code.reused ? `Asked the agent; its answer appears in ${agentName()}` : "The agent is opening to look at this result", 5000);
     else toast("Open the agent first (Agent)", 5000);
   } catch (e) { toast(e.message, 6000); }
 };
@@ -9902,20 +10025,69 @@ function mapTopFit(force) {
   const top = $("maptop"), w = top.clientWidth;
   if (!force && w === mtFitW) return;  // (only a change of width or of the buttons shown decides again)
   mtFitW = w;
-  const acts = $("acts"), img = $("imgbox");
-  const fits = () => {
-    const a = acts.getBoundingClientRect(), i = img.getBoundingClientRect();
-    const oneLine = [...acts.children].filter((x) => !x.hidden && x.offsetParent).every((x, _, all) => Math.abs(x.offsetTop - all[0].offsetTop) < 4);
-    return oneLine && (img.hidden || Math.abs(a.top - i.top) < 2);
-  };
+  const col = top.querySelector(".mtcol"), tools = $("tools"), acts = $("acts"), img = $("imgbox"), sel = $("imgSel");
+  const sliders = [$("opacity"), $("dotsize")];
+  col.style.width = ""; sel.style.width = ""; sliders.forEach((x) => (x.style.width = ""));
   top.classList.remove("compact");
-  if (fits()) return;
-  top.classList.add("compact");  // icons only if that puts both boxes on one row; else the buttons keep their names
-  if (!img.hidden && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) >= 2) top.classList.remove("compact");
+  // the toolbar as long as its longest line: a toolbar wrapped over two lines keeps the width it was given (a blank
+  // after the first line's end), so its column is set to the line's end
+  const lineEnd = () => {  // the toolbar's length to the end of its longest line (0: not shown)
+    const tl = tools.getBoundingClientRect().left, cs = getComputedStyle(tools);
+    let right = 0;
+    tools.querySelectorAll(":scope > *, :scope > .mtend > *").forEach((e) => {
+      const r = e.getBoundingClientRect(); if (r.width) right = Math.max(right, r.right);
+    });
+    return right ? Math.ceil(right - tl + parseFloat(cs.paddingRight) + parseFloat(cs.borderRightWidth)) + 1 : 0;
+  };
+  const end0 = lineEnd();
+  if (end0) col.style.width = `${end0}px`;
+  acts.parentElement.style.width = end0 ? "" : "auto";  // (no toolbar, an H&E only: the row as long as its boxes)
+  const oneLine = (box) => {  // its items side by side: they overlap vertically (items of different heights are centered)
+    const rs = [...box.children].filter((x) => !x.hidden && x.offsetWidth).map((x) => x.getBoundingClientRect());
+    return !rs.length || Math.max(...rs.map((r) => r.top)) < Math.min(...rs.map((r) => r.bottom)) - 2;
+  };
+  const fits = () => oneLine(acts) && (img.hidden || (oneLine(img)
+    && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) < 2));
+  // the image's box right after the agent's, its choice as long as makes the row end at the toolbar's end
+  // (61 to 260 px; longer, the box goes to the right end)
+  const sized = () => {
+    if (img.hidden || $("imgWrap").hidden) return fits();
+    // (2 px to spare: widths are fractions of a pixel in WebKit, a row exactly as long wrapped the image's box)
+    const want = Math.floor(sel.offsetWidth - (acts.offsetWidth + 8 + img.offsetWidth - acts.parentElement.clientWidth)) - 2;
+    if (want < 61) return false;
+    sel.style.width = `${Math.min(want, 260)}px`;
+    return fits();
+  };
+  // the buttons' names longer than the toolbar's line: the row as long as they need (the image's choice 61 px) when the
+  // map is wide enough, the toolbar's two sliders longer by as much (its line ends there too)
+  const named = (lineW) => {
+    if (!lineW) return false;
+    col.style.width = `${w}px`; sel.style.width = "61px";
+    const need = acts.offsetWidth + (img.hidden ? 0 : 8 + img.offsetWidth), extra = Math.ceil(need - parseFloat(lineW)) + 3;
+    if (need > w || extra <= 0) { sel.style.width = ""; return false; }
+    sliders.forEach((x) => (x.style.width = `${80 + Math.ceil(extra / 2)}px`));
+    col.style.width = `${parseFloat(lineW) + extra}px`;
+    if (Math.abs(lineEnd() - tools.offsetWidth) <= 3 && sized()) return true;  // (the sliders on the longest line)
+    sliders.forEach((x) => (x.style.width = ""));
+    return false;
+  };
+  const line = col.style.width;
+  if (!sized() && !named(line)) {
+    col.style.width = line; sel.style.width = "";
+    top.classList.add("compact");  // icons only if the names do not fit the map's width; else the buttons keep their names
+    if (!sized()) {
+      sel.style.width = "";
+      if (!img.hidden && Math.abs(acts.getBoundingClientRect().top - img.getBoundingClientRect().top) >= 2) top.classList.remove("compact");
+    }
+  }
+  if (!$("imgAdj").hidden) imgAdjPlace();
 }
 new ResizeObserver(() => mapTopFit()).observe($("maptop"));
+new MutationObserver(() => mapTopFit(true)).observe($("geneInput"), { attributes: true, attributeFilter: ["hidden"] });  // (the toolbar's length)
+new MutationObserver(() => mapTopFit(true)).observe($("tools"), { attributes: true, attributeFilter: ["hidden"] });  // (an H&E only: none)
 new MutationObserver(() => mapTopFit(true)).observe($("acts"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
-new MutationObserver(() => mapTopFit(true)).observe($("imgbox"), { attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(() => mapTopFit(true)).observe($("imgbox"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+if (document.fonts) document.fonts.ready.then(() => mapTopFit(true));  // (the lengths measured again in the final font)
 function segmented(id) {  // a select shown as a row of buttons (the select keeps the value)
   const sel = $(id), box = document.querySelector(`.seg[data-for="${id}"]`);
   [...sel.options].forEach((o) => {
@@ -10045,7 +10217,7 @@ async function openReport() {
   $("rpSave").disabled = !r;
   if (!$("rpDlg").open) $("rpDlg").showModal();
 }
-$("report").onclick = () => openReport().catch((e) => toast(e.message, 6000));
+$("xpReport").onclick = () => { $("xpDlg").close(); openReport().catch((e) => toast(e.message, 6000)); };
 $("rpClose").onclick = () => $("rpDlg").close();
 $("rpAsk").onclick = async () => {
   try {
@@ -10077,6 +10249,16 @@ $("export").onclick = () => {
   $("xpInfo").textContent = xp && xp.slices[st.sample.sample_id] ? `${xp.name} · ${sampleName(st.sample)}` : sampleName(st.sample); $("xpStatus").textContent = "";
   $("xpCsv").disabled = $("xpNb").disabled = $("xpGuide").disabled = !annotated;  // these need the cell types
   $("xpCsv").title = $("xpNb").title = $("xpGuide").title = annotated ? "" : "Annotate the sample first";
+  $("xpReport").disabled = !annotated; $("xpReport").title = annotated ? "" : "Annotate the sample first";
+  $("xpReportInfo").textContent = "";
+  if (annotated) {
+    const sid = st.sid;
+    api(`/api/s/${sid}/report`).then((r) => {
+      if (sid !== st.sid) return;
+      const rp = r.report;
+      $("xpReportInfo").textContent = rp ? `Written for version ${rp.version} · ${rp.time.replace("T", " ")}` : "No report yet";
+    }).catch(() => {});
+  }
   xpFillNotebooks(annotated);
   const placed = cellsPlaced();
   const by = st.sample.registration_by || "file", local = /local correction|piece moves|nuclei correction|cell positions/.test(by);
@@ -10085,7 +10267,7 @@ $("export").onclick = () => {
     ? `Registration: the affine that places the cells on the image (made by: ${placedBy(by)}): columns a11, a12, a21, a22, tx, ty (cell um to image pixels). It can be used again as the registration file of an import, or by other tools.`
     : "The cells are not on an image yet: import an image and its registration, or align it with the agent.";
   const only = !!st.sample.image_only, nOut = ((st.regions && st.regions.polygons) || []).length;
-  ["xpCsvCard", "xpNbCard", "xpGuideCard", "xpRegCard"].forEach((id) => ($(id).hidden = only));
+  ["xpCsvCard", "xpReportCard", "xpNbCard", "xpGuideCard", "xpRegCard"].forEach((id) => ($(id).hidden = only));
   $("xpGeo").disabled = !st.sid || !nOut; $("xpGeo").title = nOut ? "" : st.sid ? "No outlines drawn in this version" : "No regions: open the sample's annotation";
   $("xpGeo").classList.toggle("primary", only);
   $("xpPosInfo").textContent = !placed ? "" : local
@@ -10391,6 +10573,7 @@ async function initConnection(serverRemote) {  // in the app: is this page the s
 }
 api("/api/config").then((c) => {  // the desktop app (or no Claude Code CLI): the conversation happens in Claude's apps
   st.chatAvailable = c.chat; st.desktop = c.desktop; st.platform = c.platform;
+  st.agent = c.agent || "claude"; st.agentName = c.agent_name || "Claude Code";  // (on a server: syncModel reads this computer's)
   syncKMode();
   $("claudeBtn").hidden = !c.desktop;
   $("clearAll").hidden = !c.desktop;
@@ -10412,7 +10595,7 @@ api("/api/config").then((c) => {  // the desktop app (or no Claude Code CLI): th
     $("msgs").querySelectorAll(".hint").forEach((h) => h.remove());
     const box = document.createElement("div"); box.className = "claudebox hint";
     const p = document.createElement("div");
-    p.textContent = "Talk to the agent (Claude Code, with your own Claude account): priors (“epithelial cells are only in the mucosa”), corrections, “review my annotation”, a marker list for a new panel. Everything the agent changes appears here within a few seconds.";
+    p.textContent = `Talk to the agent (${c.agent_name || "Claude Code"}, with your own account): priors (“epithelial cells are only in the mucosa”), corrections, “review my annotation”, a marker list for a new panel. Everything the agent changes appears here within a few seconds.`;
     box.append(p);
     if (c.desktop) {
       const b = document.createElement("button"); b.className = "primary"; b.textContent = "Ask Agent"; b.onclick = openClaudeCode;

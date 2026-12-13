@@ -1,16 +1,16 @@
 {
- "about": "Scenes of the recorded session (0.2.65), in order (build.py). rewrite: local paths shown as generic ones. synthetic: answers no scene recorded (the agent's status). inject: an answer for one scene. The requests to the agent were recorded with tools/tutorial/record_viewer.py, which answers them without opening Terminal.",
+ "about": "Scenes of the recorded session (0.2.67), in order (build.py). rewrite: local paths shown as generic ones. synthetic: answers no scene recorded (the agent's status). inject: an answer for one scene. The requests to the agent were recorded with tools/tutorial/record_viewer.py, which answers them without opening Terminal.",
  "rewrite": [
   [
    "/Users/caokai/Documents/STAnnotator-repo/work/tut/data/",
    "/Users/me/Downloads/scp2927/"
   ],
   [
-   "/Users/caokai/Documents/STAnnotator-repo/work/tut/home65",
+   "/Users/caokai/Documents/STAnnotator-repo/work/tut/home67",
    "/Users/me/stagent"
   ],
   [
-   "/Users/caokai/.claude/projects/-Users-caokai-Documents-STAnnotator-repo-work-tut-home65-claude-workspace",
+   "/Users/caokai/.claude/projects/-Users-caokai-Documents-STAnnotator-repo-work-tut-home67-claude-workspace",
    "~/.claude/projects/stagent"
   ],
   [
@@ -30,7 +30,7 @@
    "/Users/me/"
   ],
   [
-   "work/tut/home65",
+   "work/tut/home67",
    "/Users/me/stagent"
   ]
  ],
@@ -47,6 +47,10 @@
   },
   "GET /api/claude/status": {
    "platform": "Darwin",
+   "agent": "claude",
+   "agent_name": "Claude Code",
+   "agent_path": "/Users/me/.local/bin/claude",
+   "install": "Install it (docs.claude.com → Claude Code → Setup), log in once with your own Claude account in a terminal",
    "claude_code": "/Users/me/.local/bin/claude",
    "model": ""
   },
@@ -63,7 +67,7 @@
     "reused": true
    }
   },
-  "GET /api/s/147328_20261201-001742_e4ee/advice": {
+  "GET /api/s/147328_20261213-005528_d24c/advice": {
    "items": [],
    "categories": {
     "taxonomy": "Cell types",
@@ -227,7 +231,7 @@
    "report": null,
    "registration_fixed": false
   },
-  "GET /api/s/147328_20261201-002020_d590/advice": {
+  "GET /api/s/147328_20261213-005807_b465/advice": {
    "items": [],
    "categories": {
     "taxonomy": "Cell types",
@@ -391,7 +395,171 @@
    "report": null,
    "registration_fixed": false
   },
-  "GET /api/s/147328_20261201-002302_0815/advice": {
+  "GET /api/s/147328_20261213-010050_128a/advice": {
+   "items": [],
+   "categories": {
+    "taxonomy": "Cell types",
+    "context": "Sample context",
+    "qc": "Technical",
+    "compartments": "Compartments",
+    "organization": "Gradients and neighbors",
+    "registration": "Registration",
+    "clusters": "Clusters and labels",
+    "integration": "Slices",
+    "parameters": "Parameters",
+    "niches": "Niches",
+    "findings": "Findings",
+    "design": "Design and caveats",
+    "next": "Next analyses",
+    "interactions": "Interactions"
+   },
+   "status": {
+    "current": false,
+    "preparing": false,
+    "n_drafts": 0,
+    "n_open": 0,
+    "n_filtered": 0,
+    "last_run": null,
+    "asked_at": null,
+    "n_runs": 0
+   },
+   "scopes": [
+    {
+     "scope": "annotation",
+     "label": "Annotation",
+     "categories": {
+      "taxonomy": "Cell types",
+      "context": "Sample context",
+      "qc": "Technical"
+     },
+     "what": "cell types and markers: the computed review candidates, types to merge, split or add, sample context, technical problems",
+     "unavailable": "annotate the sample first",
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    },
+    {
+     "scope": "organization",
+     "label": "Spatial organization",
+     "categories": {
+      "compartments": "Compartments",
+      "organization": "Gradients and neighbors",
+      "registration": "Registration"
+     },
+     "what": "the cells on their nuclei on the H&E (the registration), and torn pieces of tissue you outlined (not annotated yet: no cell types)",
+     "unavailable": null,
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    },
+    {
+     "scope": "embedding",
+     "label": "Embedding",
+     "categories": {
+      "clusters": "Clusters and labels",
+      "integration": "Slices",
+      "parameters": "Parameters"
+     },
+     "what": "Leiden clusters against the cell types, slices mixing (joint embedding), parameters",
+     "unavailable": "annotate the sample first",
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    },
+    {
+     "scope": "niches",
+     "label": "Niches",
+     "categories": {
+      "niches": "Niches",
+      "parameters": "Parameters"
+     },
+     "what": "what each niche is, names, k and number of niches",
+     "unavailable": "annotate the sample first",
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    },
+    {
+     "scope": "compare",
+     "label": "Compare",
+     "categories": {
+      "findings": "Findings",
+      "design": "Design and caveats",
+      "next": "Next analyses"
+     },
+     "what": "the 0 comparison(s) you ran: findings, caveats, next analyses",
+     "unavailable": "annotate the sample first",
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    },
+    {
+     "scope": "signaling",
+     "label": "Signaling",
+     "categories": {
+      "interactions": "Interactions",
+      "design": "Design and caveats",
+      "next": "Next analyses"
+     },
+     "what": "the 0 communication analysis(es) you ran: interactions, caveats, next analyses",
+     "unavailable": "annotate the sample first",
+     "status": {
+      "current": false,
+      "preparing": false,
+      "n_drafts": 0,
+      "n_open": 0,
+      "n_filtered": 0,
+      "last_run": null,
+      "asked_at": null,
+      "n_runs": 0
+     }
+    }
+   ],
+   "signature": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "report": null,
+   "registration_fixed": false
+  },
+  "GET /api/s/147328_20261213-010240_ff60/advice": {
    "items": [],
    "categories": {
     "taxonomy": "Cell types",
@@ -583,14 +751,14 @@
   {
    "name": "c02-aligning-a",
    "source": "c02-aligning",
-   "from": 1796102186.341,
-   "until": 1796102203.4729998
+   "from": 1797141261.128,
+   "until": 1797141271.189
   },
   {
    "name": "c02-aligning-b",
    "source": "c02-aligning",
-   "from": 1796102203.4729998,
-   "until": 1796102219.908
+   "from": 1797141271.189,
+   "until": 1797141286.163
   },
   {
    "name": "c02-aligning"
@@ -647,6 +815,9 @@
    "name": "c05r-show_area-2"
   },
   {
+   "name": "c05r-show_area-3"
+  },
+  {
    "name": "c05r-check_marker_list-1"
   },
   {
@@ -666,9 +837,6 @@
   },
   {
    "name": "c05r2-show_area-1"
-  },
-  {
-   "name": "c05r2-show_area-2"
   },
   {
    "name": "c05r2-check_marker_list-1"
@@ -692,22 +860,19 @@
    "name": "c05r3-show_area-1"
   },
   {
+   "name": "c05r3-show_area-2"
+  },
+  {
    "name": "c05r3-check_marker_list-1"
   },
   {
    "name": "c05r3-propose_refinement-1"
   },
   {
-   "name": "c05r3-propose_refinement-2"
-  },
-  {
    "name": "c05r3-proposed"
   },
   {
-   "name": "c05r-stop",
-   "source": "c05r-stop",
-   "from": 1796102897.689,
-   "until": 1796102901.03
+   "name": "c05r-stop"
   },
   {
    "name": "c05-save-list"
@@ -721,8 +886,8 @@
   {
    "name": "c06-pre",
    "source": "c06-embed",
-   "from": 1796102961.81,
-   "until": 1796102969.546
+   "from": 1797141913.988,
+   "until": 1797141921.729
   },
   {
    "name": "c06-embed"
@@ -821,16 +986,28 @@
    "name": "c14-show_area-4"
   },
   {
-   "name": "c14-show_area-5"
+   "name": "c14-show_area-8"
   },
   {
    "name": "c14-record_review-1"
+  },
+  {
+   "name": "c14-show_area-10"
   },
   {
    "name": "c14-record_review-2"
   },
   {
    "name": "c14-draft_advice-1"
+  },
+  {
+   "name": "c14-show_area-11"
+  },
+  {
+   "name": "c14-show_area-12"
+  },
+  {
+   "name": "c14-draft_advice-2"
   },
   {
    "name": "c14-check_advice-1"
@@ -847,14 +1024,14 @@
   {
    "name": "c15b-import-a",
    "source": "c15b-shift-import",
-   "from": 1796103379.027,
-   "until": 1796103386.895
+   "from": 1797142495.672,
+   "until": 1797142502.803
   },
   {
    "name": "c15b-import-b",
    "source": "c15b-shift-import",
-   "from": 1796103386.895,
-   "until": 1796103689.029
+   "from": 1797142502.803,
+   "until": 1797142803.692
   },
   {
    "name": "c15b-shift-import"
