@@ -1815,8 +1815,34 @@ function imgAdjPlace() {  // under the bars at the top of the map, its right edg
   const below = r.bottom - w0.top + 8;
   if (below + box.offsetHeight <= wrap.clientHeight - 10) box.style.top = `${Math.round(below)}px`;
 }
-window.addEventListener("resize", () => { if (!$("imgAdj").hidden) imgAdjPlace(); });
-new ResizeObserver(() => { if (!$("imgAdj").hidden) imgAdjPlace(); }).observe($("regpanel"));  // (the Regions panel wider or narrower)
+// placed again once the page has its new layout (the bars fitted again first): a resized window, the map, the bars or
+// the Regions panel changing size
+let imgAdjRaf = 0;
+function imgAdjSoon() {
+  if ($("imgAdj").hidden) return;
+  cancelAnimationFrame(imgAdjRaf);
+  imgAdjRaf = requestAnimationFrame(() => (imgAdjRaf = requestAnimationFrame(() => { if (!$("imgAdj").hidden) imgAdjPlace(); })));
+}
+window.addEventListener("resize", imgAdjSoon);
+{ const ro = new ResizeObserver(imgAdjSoon); ["viewerwrap", "maptop", "regpanel"].forEach((id) => ro.observe($(id))); }
+// the Regions panel (under the bars) and the cell type legend (at the bottom) share the map's height left under the
+// bars: the panel up to 38% of the map, the legend up to 45%, neither over the bars or each other while there is room
+// (on a short map the image's box on a row of its own was under the legend)
+function fitSidePanels() {
+  const wrap = $("viewerwrap"), top = $("maptop"), rp = $("regpanel"), lg = $("legend");
+  const H = wrap.clientHeight; if (!H) return;
+  const below = top.offsetTop + top.offsetHeight;  // (the bars' bottom)
+  const lgShown = !lg.hidden, rpShown = !rp.hidden;
+  const lgMin = !lgShown ? 0 : lg.classList.contains("collapsed") ? lg.querySelector(".lh").offsetHeight + 2 : 110;
+  rp.style.maxHeight = rpShown ? `${Math.round(Math.max(90, Math.min(0.38 * H, H - (below + 18) - 10 - (lgShown ? lgMin + 8 : 0))))}px` : "";
+  if (lgShown) {
+    const from = rpShown ? below + 18 + rp.offsetHeight : below;  // (the panel's top: --maptop + 18 px, maybe not set yet)
+    lg.style.maxHeight = `${Math.round(Math.max(lgMin || 60, Math.min(0.45 * H, H - 10 - (from + 8))))}px`;
+  }
+}
+{ const ro = new ResizeObserver(fitSidePanels); ["viewerwrap", "maptop", "regpanel"].forEach((id) => ro.observe($(id))); }
+new MutationObserver(fitSidePanels).observe($("legend"), { attributes: true, attributeFilter: ["hidden", "class"] });
+new MutationObserver(fitSidePanels).observe($("regpanel"), { attributes: true, attributeFilter: ["hidden", "class"] });
 $("imgAdjBtn").onclick = () => { if ($("imgAdj").hidden) openImgAdj(); else $("imgAdj").hidden = true; };
 $("iaClose").onclick = () => { $("imgAdj").hidden = true; };
 ["iaB", "iaC"].forEach((id) => ($(id).oninput = () => iaSave(false)));
