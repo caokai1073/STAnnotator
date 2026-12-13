@@ -14,6 +14,14 @@
 #   APPLE_TEAM_ID         the Team ID
 #   APPLE_APP_PASSWORD    an app-specific password of that Apple ID (for the notary service)
 #   REPORT_UPLOAD_URL     the bug report upload link (stagent/data/report_upload_url.txt, not in git)
+#
+# Windows signing (Azure Artifact Signing, packaging/windows/sign.ps1): variables of the environment "signing"
+# (Settings > Environments > signing), none of them secret; the sign-in is the job's GitHub OIDC token, trusted by the
+# app registration's federated credential for this repository's environment "signing" (no password stored anywhere):
+#   AZURE_TENANT_ID, AZURE_CLIENT_ID   the directory and the app registration (stannotator-github-signing)
+#   ARTIFACT_SIGNING_ENDPOINT          https://eus.codesigning.azure.net (the account's region)
+#   ARTIFACT_SIGNING_ACCOUNT           stannotator-signing
+#   ARTIFACT_SIGNING_PROFILE           stannotator (its Public Trust certificate profile)
 name: release
 
 on:
@@ -107,11 +115,43 @@ jobs:
     needs: version
     runs-on: windows-latest
     timeout-minutes: 120
+    # signed with Azure Artifact Signing (packaging/windows/sign.ps1): the app registration's federated credential trusts
+    # this repository's runs in the environment "signing", whose variables name it and the account
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write   # the GitHub OIDC token exchanged for the Azure sign-in
+    env:
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
       - uses: astral-sh/setup-uv@v10.3.3   # setup-uv publishes no major tags
+      - uses: actions/setup-dotnet@v6   # the .NET 10 runtime the signing client (dlib) runs on
+        with:
+          dotnet-version: "10.0.x"
+      - name: Signing client
+        shell: pwsh
+        run: |
+          if (-not $env:ARTIFACT_SIGNING_ACCOUNT) {
+            if ($env:GITHUB_REF_TYPE -eq "tag") { Write-Output "::error::no Artifact Signing settings (environment signing): a release is not built unsigned"; exit 1 }
+            Write-Output "::warning::no Artifact Signing settings (environment signing): the build is not signed"; exit 0
+          }
+          # Microsoft.ArtifactSigning.Client, pinned and checked against its SHA-256
+          $version = "1.0.151"
+          $sha256 = "35375a4bc4e1102da729fc3d8d9925f774c3baae6b8b7ff6398d948ca9ab0d8a"
+          $pkg = Join-Path $env:RUNNER_TEMP "artifactsigning.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$version/microsoft.artifactsigning.client.$version.nupkg" -OutFile $pkg
+          $have = (Get-FileHash $pkg -Algorithm SHA256).Hash.ToLower()
+          if ($have -ne $sha256) { Write-Output "::error::signing client: checksum $have, expected $sha256"; exit 1 }
+          $dir = Join-Path $env:RUNNER_TEMP "artifactsigning"
+          Expand-Archive -Path $pkg -DestinationPath $dir -Force
+          "ARTIFACT_SIGNING_DLIB=$dir\bin\x64\Azure.CodeSigning.Dlib.dll" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Build stamp, upload link and Inno Setup
         shell: pwsh
         env:
@@ -128,6 +168,15 @@ jobs:
         run: |
           $v = "${{ needs.version.outputs.version }}"
           Copy-Item "dist\STAnnotator-Setup-$v.exe" "dist\STAnnotator-Setup.exe"
+      - name: Check the signatures
+        if: env.ARTIFACT_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: |
+          foreach ($f in "dist\STAnnotator-Setup.exe", "dist\STAnnotator\STAnnotator.exe", "dist\STAnnotator\stagent.exe") {
+            $s = Get-AuthenticodeSignature $f
+            Write-Output "$f : $($s.Status), $($s.SignerCertificate.Subject), timestamped by $($s.TimeStamperCertificate.Subject)"
+            if ($s.Status -ne "Valid" -or -not $s.TimeStamperCertificate) { Write-Output "::error::$f is not validly signed and timestamped"; exit 1 }
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: windows

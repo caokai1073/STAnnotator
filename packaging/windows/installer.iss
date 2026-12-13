@@ -34,6 +34,12 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; build.ps1 passes /DSignTool=<name> and /S<name>=<command> when it signs (Azure Artifact Signing, sign.ps1): the
+; installer and the uninstaller it writes are signed then
+#ifdef SignTool
+SignTool={#SignTool}
+SignedUninstaller=yes
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"

@@ -73,6 +73,14 @@ Write-Host "== zip"
 # the checks above just ran stagent.exe: wait until no copy of it runs, and retry while Windows (or its virus scan)
 # still holds the file (0.2.57's first build failed here: "being used by another process")
 Get-Process -Name stagent -ErrorAction SilentlyContinue | Wait-Process -Timeout 120 -ErrorAction SilentlyContinue
+# signed (Azure Artifact Signing, packaging\windows\sign.ps1) when its settings are there, as in the release workflow:
+# the two programs here, the installer and its uninstaller by Inno Setup below
+$signScript = Join-Path $PSScriptRoot "sign.ps1"
+$signing = [bool]$env:ARTIFACT_SIGNING_ACCOUNT
+if ($signing) {
+    Write-Host "== signing STAnnotator.exe and stagent.exe"
+    & $signScript (Join-Path $app "STAnnotator.exe") (Join-Path $app "stagent.exe")
+}
 $zipped = $false
 for ($i = 1; $i -le 6 -and -not $zipped; $i++) {
     try {
@@ -103,7 +111,13 @@ $setup = $null
 if ($iscc) {
     Write-Host "== installer"
     & $py -c "from PIL import Image; Image.open('stagent/data/app_icon.png').save('packaging/windows/STAnnotator.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-    & $iscc /Q "/DAppVersion=$version" packaging\windows\installer.iss
+    $isccArgs = @("/Q", "/DAppVersion=$version")
+    if ($signing) {
+        # Inno Setup signs the uninstaller and the installer with this command ($f: the file, $q: a quote)
+        $isccArgs += "/DSignTool=artifactsigning"
+        $isccArgs += "/Sartifactsigning=powershell.exe -NoProfile -ExecutionPolicy Bypass -File `$q$signScript`$q `$f"
+    }
+    & $iscc @isccArgs packaging\windows\installer.iss
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
     $setup = Join-Path $root "dist\STAnnotator-Setup-$version.exe"
 } else {
