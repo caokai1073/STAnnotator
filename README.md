@@ -15,7 +15,7 @@ and cell types to regions, niches, composition and DE genes, cell-cell communica
 and comparisons across regions, slices and conditions, with an AI agent at your side.
 
 <p align="center">
-  <img src="docs/assets/overview.png" width="900" alt="How STAnnotator works: the researcher gives input and decisions to the app and sees views and advice; the app's engine runs the method modules (registration, cell types, niches, regions, DE genes, signaling, trajectory) and offers them as MCP tools to the agent (Claude Code), which calls the tools, reads numbers and H&E views, and asks the language model for the next step and advice">
+  <img src="docs/assets/overview.png" width="900" alt="How STAnnotator works: the researcher gives input and decisions to the app and sees views and advice; the app takes in Xenium, Atera, CosMx, MERSCOPE, Visium HD, Stereo-seq, h5ad, Seurat or SpatialExperiment data and the H&amp;E; its engine runs the method modules (registration, cell types, niches, regions, DE genes, signaling, trajectory), the same on every computer, and offers them as 107 MCP tools to the agent (Claude Code or Codex), which asks the language model for the next step and advice; export gives a notebook that reruns the analysis, a guide for any agent to reproduce it, and publication-ready figures">
 </p>
 
 - **Annotate** from a marker gene list, a labeled single-cell reference, or an existing annotation.
