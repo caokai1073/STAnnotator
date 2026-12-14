@@ -15,6 +15,10 @@ and cell types to regions, niches, composition and DE genes, cell-cell communica
 and comparisons across regions, slices and conditions, with an AI agent at your side.
 
 <p align="center">
+  <img src="docs/assets/platforms.png" width="560" alt="One workflow for imaging- and sequencing-based spatial transcriptomics: a 1,000-µm window on each of six platforms, cells colored by lineage (epithelial, immune, stromal, muscle, neurons, glia): Xenium, human ileum; Atera, human kidney; MERFISH, mouse colon; CosMx, human colon; Visium HD, mouse small intestine; Stereo-seq, mouse brain. Scale bars, 200 µm.">
+</p>
+
+<p align="center">
   <img src="docs/assets/overview.png" width="900" alt="How STAnnotator works: the researcher gives input and decisions to the app and sees views and advice; the app takes in Xenium, Atera, CosMx, MERSCOPE, Visium HD, Stereo-seq, h5ad, Seurat or SpatialExperiment data and the H&amp;E; its engine runs the method modules (registration, cell types, niches, regions, DE genes, signaling, trajectory), the same on every computer, and offers them as 107 MCP tools to the agent (Claude Code or Codex), which asks the language model for the next step and advice; export gives a notebook that reruns the analysis, a guide for any agent to reproduce it, and publication-ready figures">
 </p>
 
